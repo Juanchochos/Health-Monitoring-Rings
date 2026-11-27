@@ -1,7 +1,7 @@
 # CardioRing firmware
 
 Firmware for a cardiovascular-monitoring ring:
-- **MCU:** nRF52840. Prototyped on the Adafruit Feather nRF52840 Express, moving to a Fanstel BT840 PCB.
+- **MCU:** NodeMCU-32S v1.1 (ESP32-WROOM-32, CP2102 USB-serial), BLE 4.2 via NimBLE.
 - **ECG:** MAX30003 over SPI.
 - **PPG:** MAX30102 over I2C.
 
@@ -21,8 +21,7 @@ It reports heart rate (ECG), pulse rate and SpO2 (PPG), and pulse arrival time (
 | `lib/protocol` | BLE payload encoders and shared telemetry types (plain C) |
 | `lib/telemetry` | `TelemetrySink` interface, USB serial sink, BLE sink |
 | `lib/app` | Phase entry points, acquisition task, DSP task |
-| `boards/`, `variants/bt840` | BT840 board definition and identity-map variant |
-| `test/` | Unity host tests (`pio test -e native`) |
+| `test/` | Unity host tests (`pio test -e native`) and on-board tests (`test/test_hw_*`, `pio test -e esp32_test`) |
 | `tools/` | Serial logger and live plotter |
 
 ## Setup
@@ -32,40 +31,58 @@ uv tool install platformio          # or: pip install platformio
 pip install -r tools/requirements.txt
 ```
 
-### Feather wiring
+### Wiring
 
-| Signal | Feather pin | nRF pin |
-| --- | --- | --- |
-| MAX30003 CSB | D10 | P0.27 |
-| MAX30003 INTB | D9 | P0.26 |
-| SPI SCK / MOSI / MISO | SCK / MO / MI | P0.14 / P0.13 / P0.15 |
-| MAX30102 INT | D5 | P1.08 |
-| I2C SDA / SCL | SDA / SCL | P0.12 / P0.11 |
-| Status LED | red LED (D3) | P1.15 |
+| Signal | ESP32 GPIO | Board label | Connects to |
+| --- | --- | --- | --- |
+| ECG SCK | 18 | D18 | MAX30003WING SCLK |
+| ECG MOSI | 23 | D23 | MAX30003WING SDI (MOSI) |
+| ECG MISO | 19 | D19 | MAX30003WING SDO (MISO) |
+| ECG CS | 5 | D5 | MAX30003WING CSB |
+| ECG INTB | 26 | D26 | MAX30003WING INTB |
+| PPG SDA | 21 | D21 | MAX30102 SDA |
+| PPG SCL | 22 | D22 | MAX30102 SCL |
+| PPG INT | 27 | D27 | MAX30102 INT |
+| Status LED | 2 | onboard blue LED | nothing (on the board) |
+| Test drive | 25 | D25 | jumper to GPIO 33 (on-board tests only) |
+| Test sense | 33 | D33 | jumper to GPIO 25 (on-board tests only) |
+| 3.3 V | 3V3 | 3V3 | VIN/3V3 of both sensor boards |
+| Ground | GND | GND | GND of both sensor boards |
 
-INTB and INT are open-drain, and the firmware enables the internal pull-ups. The MAX30003WING supplies FCLK from its own 32.768 kHz crystal.
+All pins exist on both the 30-pin and 38-pin NodeMCU-32S layouts. GPIO 34-39 are avoided (input only, no pull-ups). GPIO 5 and 2 are boot-strapping pins but safe here: CS idles high and the LED does not hold GPIO 2 high at reset. `include/board_config.h` is authoritative if this table ever differs.
+
+INTB and INT are open-drain, and the firmware enables the ESP32 internal pull-ups (GPIO 26, 27). The MAX30003WING supplies FCLK from its own 32.768 kHz crystal.
+
+### Timestamping
+
+The GPIO ISR (IRAM, core 1) reads `esp_timer` first; measured latency is printed by `test_hw_irq_loopback`. The ISR only stores the edge time and notifies the acquisition task, which does the SPI/I2C burst reads. Bluetooth runs on core 0, so radio work does not delay an edge timestamp.
+
+### Flashing and serial monitor
+
+Flash with `pio run -e esp32 -t upload`. If upload stalls at `Connecting...`, hold the BOOT button until writing starts. Serial monitor: `pio device monitor` (115200 baud, `/dev/ttyUSB0`).
 
 ## Phases
 
 Each phase is a separate environment. All phases stay buildable for bring-up diagnostics.
 
 ```bash
-pio run -e <env> -t upload && pio device monitor -b 115200
+pio run -e <env> -t upload && pio device monitor
 ```
 
 | Env | Phase | What it does |
 | --- | --- | --- |
-| `feather_phase1` | 1 | Reads MAX30102 PART_ID (must be 0x15) and MAX30003 INFO (non-zero) every 5 s. Prints PASS/FAIL, and runs an I2C scan on failure. |
-| `feather_phase2` | 2 | Full register configuration of both ICs, then polled FIFO reads streamed as `timestamp_us,ecg,red,ir` CSV. |
-| `feather_phase3` | 3 | GPIOTE edges latched into TIMER3 through PPI, task-driven burst reads into ring buffers, and the same CSV. Prints `#` stats every 5 s (rates, overflows, gaps, latency). |
-| `feather_nrf52840` | 4 (default) | Full DSP and telemetry over USB serial and BLE. |
-| `bt840` | 4 | Phase 4 on the BT840 PCB. |
+| `esp32_phase1` | 1 | Bus and silicon sanity check: reads MAX30102 PART_ID (must be 0x15) and MAX30003 INFO (non-zero) every 5 s. Prints PASS/FAIL, and runs an I2C scan on failure. |
+| `esp32_phase2` | 2 | Register config + polling CSV: full register configuration of both ICs, then polled FIFO reads streamed as `timestamp_us,ecg,red,ir` CSV. |
+| `esp32_phase3` | 3 | Timestamped interrupts + ring buffers: GPIO ISR timestamps, burst reads into ring buffers, and the same CSV. Prints `#` stats every 5 s (rates, overflows, gaps, latency). |
+| `esp32` | 4 (default) | Full DSP and telemetry over USB serial and BLE. |
+| `esp32_test` | - | On-board tests (`test/test_hw_*`) |
+| `native` | - | Host unit tests |
 
 Recording and plotting:
 
 ```bash
-python tools/serial_logger.py /dev/ttyACM0 -o recordings/rest.csv -d 120
-python tools/plot_serial.py /dev/ttyACM0 --seconds 5      # raw CSV modes
+python tools/serial_logger.py /dev/ttyUSB0 -o recordings/rest.csv -d 120
+python tools/plot_serial.py /dev/ttyUSB0 --seconds 5      # raw CSV modes
 ```
 
 ### LED codes
@@ -76,7 +93,7 @@ python tools/plot_serial.py /dev/ttyACM0 --seconds 5      # raw CSV modes
 | 2 | MAX30102 identity or configuration failed |
 | 3 | MAX30003 identity or configuration failed |
 | 4 | Both failed (Phase 1) |
-| 5 | Acquisition start failed (GPIOTE/PPI allocation) |
+| 5 | Acquisition start failed |
 | 6 | DSP task start failed |
 | Short flash per heartbeat | Phase 4 running with a valid HR |
 
@@ -107,7 +124,7 @@ A value is valid only after contact plus a 3 s and 3-beat warm-up. Validity clea
 
 ### BLE
 
-The device advertises as `CardioRing`. It is visible in nRF Connect and in any app that understands the standard Heart Rate and Pulse Oximeter services.
+The device advertises as `CardioRing` using the NimBLE stack (BLE 4.2, running on core 0). It is visible in nRF Connect and in any app that understands the standard Heart Rate and Pulse Oximeter services.
 
 | Service | Characteristic | Format |
 | --- | --- | --- |
@@ -121,16 +138,16 @@ The device advertises as `CardioRing`. It is visible in nRF Connect and in any a
 
 All integers are little-endian.
 
-The raw characteristic exists only when built with `-DBLE_RAW_STREAM_ENABLE=1`. In that build, the device requests a 247-byte MTU and the 2M PHY on connect.
+The raw characteristic exists only when built with `-DBLE_RAW_STREAM_ENABLE=1`. In that build, the device requests a 247-byte MTU on connect. The ESP32 is BLE 4.2, so the raw stream runs on the 1M PHY only (no 2M PHY); throughput is lower than on a BLE 5 part.
 
 ### Configuration
 
 Tunables live in `include/app_config.h`. The telemetry switches (`TELEMETRY_SERIAL_MODE`, `BLE_ENABLE`, `BLE_RAW_STREAM_ENABLE`) can also be set per environment, for example:
 
 ```ini
-[env:feather_raw]
-extends = env:feather_nrf52840
-build_flags = ${env:feather_nrf52840.build_flags} -DTELEMETRY_SERIAL_MODE=1
+[env:esp32_raw]
+extends = env:esp32
+build_flags = ${env:esp32.build_flags} -DTELEMETRY_SERIAL_MODE=1
 ```
 
 Two values should be filled in from measurements before trusting absolute numbers:
@@ -154,26 +171,23 @@ pio test -e native
 | `test_pat` | Matcher, outliers, and the rate tracker; full pipeline gives PAT within ±4 ms of a known 250 ms delay; HR, PR, and SpO2 correct; contact and finger loss clear flags |
 | `test_ble_payload` | Byte-exact SFLOAT, HRM, PLX, beat, status, and raw encodings |
 
-## BT840 PCB
+## On-board tests
 
-1. **Pins.** Edit the `BOARD_BT840` block of `include/board_config.h` once the schematic is final. The values there are currently placeholders that mirror the Feather's nRF pins. Values are raw GPIO numbers: use `NRF_PIN(port, pin)`, since the variant maps Arduino pin N to GPIO N. The SPI, I2C, and LED defaults in `variants/bt840/variant.h` derive from `board_config.h`, so nothing else needs editing.
-2. **LF clock.** The variant assumes a 32.768 kHz crystal on P0.00/P0.01. If the board has none, build with `-DBT840_LFCLK_RC`.
-3. **USB.** Route D+, D−, and VBUS to the connector; the bootloader and the serial console both use USB.
-4. **Bootloader (one time, over SWD).** Connect SWDIO, SWCLK, GND, and VDD (target power sense) from a J-Link, or from an nRF52-DK's Debug-out header, to the BT840.
-   - Download the Adafruit nRF52 bootloader release for the Feather nRF52840 (`feather_nrf52840_express_bootloader-<ver>_s140_6.1.1.hex`) from [Adafruit_nRF52_Bootloader releases](https://github.com/adafruit/Adafruit_nRF52_Bootloader/releases). It includes SoftDevice S140 6.1.1, which matches `boards/bt840.json`. Because the placeholder pins mirror the Feather, its LED and DFU-button pins line up. If the final PCB moves them, build the bootloader with a custom board under `src/boards/`.
-   - Flash it:
+These run on the ESP32 itself (`esp32_test` env, suites in `test/test_hw_*`):
 
-     ```bash
-     nrfjprog -f nrf52 --recover          # clears APPROTECT on newer nRF52840 silicon (full erase)
-     nrfjprog -f nrf52 --program feather_nrf52840_express_bootloader-*_s140_6.1.1.hex --verify --reset
-     ```
+```bash
+pio test -e esp32_test -f <suite>
+```
 
-     With a CMSIS-DAP probe, use `pyocd erase --chip -t nrf52840` followed by `pyocd flash -t nrf52840 <hex>`.
-5. **Firmware.** After the bootloader is in place, flashing works over USB exactly like the Feather. Double-tap reset to enter the bootloader if needed.
+| Suite | Checks | Needs |
+| --- | --- | --- |
+| `test_hw_timebase` | Timestamp is monotonic, runs at 1 MHz (against the CPU cycle counter), and matches `esp_timer` | Board only |
+| `test_hw_irq_loopback` | 1000 edges with none missed, timestamp never before the edge, ISR latency (also while BLE advertises) | Board, jumper GPIO 25 to GPIO 33 |
+| `test_hw_ring_buffer_cross_core` | 500 000 samples core 0 to core 1: none lost, reordered, or torn | Board only |
+| `test_hw_ble` | NimBLE starts, all services and characteristics exist, advertising works, publishing with no central connected is safe | Board only |
+| `test_hw_sensors` | PART_ID and INFO, config read-back, 4 s of interrupt acquisition at 256 Hz and 100 Hz with no overflows or gaps | Board with both sensors wired |
 
-   ```bash
-   pio run -e bt840 -t upload
-   ```
+Hardware validation of these suites is pending: they have not yet been run on a board, so no measured latency or rate figures are recorded here.
 
 ## Implementation notes
 

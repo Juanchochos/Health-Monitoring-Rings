@@ -6,7 +6,7 @@ output CSV. Phase 4 vitals mode: "V,..." rows go to <out>_vitals.csv and
 "B,..." rows to <out>_beats.csv (prefix stripped, header added). Lines
 starting with '#' are echoed to the console and saved to <out>.log.
 
-    python tools/serial_logger.py /dev/ttyACM0 -o recordings/rest.csv -d 120
+    python tools/serial_logger.py /dev/ttyUSB0 -o recordings/rest.csv -d 120
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ class LazyCsv:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("port", help="serial port, e.g. /dev/ttyACM0 or COM5")
+    parser.add_argument("port", help="serial port, e.g. /dev/ttyUSB0 or COM5")
     parser.add_argument("-b", "--baud", type=int, default=115200)
     parser.add_argument("-o", "--out", type=pathlib.Path,
                         default=pathlib.Path(f"recordings/capture_{time.strftime('%Y%m%d_%H%M%S')}.csv"))
