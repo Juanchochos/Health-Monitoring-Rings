@@ -21,6 +21,7 @@ void producer(void *)
 {
   for (uint32_t i = 0; i < kItems; i++) {
     while (rb_count(&g_rb) >= kCapacity) {
+      taskYIELD();
     }
     const sample_t s = {i, pattern(i)};
     rb_push(&g_rb, &s);

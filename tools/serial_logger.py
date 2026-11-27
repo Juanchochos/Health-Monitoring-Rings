@@ -13,11 +13,13 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import re
 import sys
 import time
 
 import serial
 
+RAW_ROW = re.compile(r"^-?\d+,-?\d+,-?\d+(,-?\d+)?$")
 VITALS_HEADER = "t_us,hr_bpm,pr_bpm,spo2_pct,r_ratio,pat_foot_us,pat_peak_us,flags"
 BEATS_HEADER = "r_peak_t_us,rr_us,pat_foot_us,pat_peak_us,flags"
 
@@ -78,8 +80,11 @@ def main() -> int:
                     print(line)
                 elif line.startswith("B,"):
                     beats.write(line[2:])
-                else:
+                elif RAW_ROW.match(line):
                     raw.write(line)
+                else:
+                    # ESP32 boot ROM text and other non-data lines
+                    log_file.write(line + "\n")
         except KeyboardInterrupt:
             pass
         finally:

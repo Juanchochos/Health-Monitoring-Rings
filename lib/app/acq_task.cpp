@@ -15,7 +15,7 @@ constexpr uint32_t kNotifyPpg = 1u << 1;
 constexpr uint8_t kSlotEcg = 0;
 constexpr uint8_t kSlotPpg = 1;
 constexpr uint8_t kMaxStuckRetries = 3;
-constexpr uint32_t kTaskStackBytes = 4096;  // ESP32 FreeRTOS sizes stacks in bytes
+constexpr uint32_t kTaskStackBytes = 8192;  // ESP32 FreeRTOS sizes stacks in bytes
 
 constexpr uint32_t kEcgIrqIntervalMs = 1000UL * ECG_FIFO_THRESHOLD / ECG_SAMPLE_RATE_HZ;
 constexpr uint32_t kPpgIrqIntervalMs = 1000UL * PPG_FIFO_THRESHOLD / PPG_SAMPLE_RATE_HZ;

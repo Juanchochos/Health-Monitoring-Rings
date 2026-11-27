@@ -6,7 +6,8 @@
 
 namespace {
 
-// Without an open host port (DTR low) output is dropped instead of queued.
+// The ESP32 CP2102 UART bridge is always "connected", so this is effectively
+// always true; it only guards against an unopened Serial object.
 bool host_connected()
 {
   return (bool)Serial;

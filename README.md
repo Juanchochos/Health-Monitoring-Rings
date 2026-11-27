@@ -138,7 +138,7 @@ The device advertises as `CardioRing` using the NimBLE stack (BLE 4.2, running o
 
 All integers are little-endian.
 
-The raw characteristic exists only when built with `-DBLE_RAW_STREAM_ENABLE=1`. In that build, the device requests a 247-byte MTU on connect. The ESP32 is BLE 4.2, so the raw stream runs on the 1M PHY only (no 2M PHY); throughput is lower than on a BLE 5 part.
+The raw characteristic exists only when built with `-DBLE_RAW_STREAM_ENABLE=1`. In that build, the ESP32 sets a preferred 247-byte MTU and asks for the 251-byte data length, but the BLE central must start the MTU exchange; until it does, the raw stream stays idle. The ESP32 is BLE 4.2, so the raw stream runs on the 1M PHY only (no 2M PHY); throughput is lower than on a BLE 5 part.
 
 ### Configuration
 
