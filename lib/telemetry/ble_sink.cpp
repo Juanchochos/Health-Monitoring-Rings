@@ -183,6 +183,10 @@ bool BleSink::wants_raw() const
 
 void BleSink::publish_raw(const raw_record_t &r)
 {
+  if (!raw_enabled_ || g_raw == nullptr) {
+    raw_count_ = 0;
+    return;
+  }
   const uint16_t hdl = g_conn_hdl;
   if (hdl == BLE_HS_CONN_HANDLE_NONE) {
     raw_count_ = 0;
