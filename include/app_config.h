@@ -104,7 +104,7 @@
 #define WARMUP_BEATS              3
 
 // ---- Telemetry ----------------------------------------------------------------
-// USB serial baud rate (USB CDC ignores it, but keep monitor settings consistent).
+// Baud rate of the CP2102 USB-serial link; the monitor and logger must match.
 #define SERIAL_BAUD               115200
 // 1 = drop the timestamp column so the Arduino Serial Plotter can graph the CSV.
 #define CSV_PLOTTER_MODE          0
@@ -129,6 +129,6 @@
 // Name shown when scanning for the device.
 #define BLE_DEVICE_NAME           "CardioRing"
 #ifndef BLE_RAW_STREAM_ENABLE
-// 1 = also stream raw waveforms over BLE (needs a large MTU and the 2M PHY).
-#define BLE_RAW_STREAM_ENABLE     0       // requests 247-byte MTU + 2M PHY on connect
+// 1 = also stream raw waveforms over BLE (needs a large MTU; ESP32 is BLE 4.2, 1M PHY only).
+#define BLE_RAW_STREAM_ENABLE     0       // requests a 247-byte MTU on connect
 #endif
