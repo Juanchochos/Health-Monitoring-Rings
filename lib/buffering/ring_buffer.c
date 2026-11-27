@@ -2,13 +2,9 @@
 
 #include <stddef.h>
 
-// Orders the payload access against the index publish. On Cortex-M4 this is a
-// DMB, identical to CMSIS __DMB(), without pulling in device headers.
-#if defined(__arm__)
-#define RB_BARRIER() __asm volatile("dmb" ::: "memory")
-#else
+// Orders the payload access against the index publish. GCC emits MEMW on the
+// ESP32 (Xtensa) and a full fence on the host.
 #define RB_BARRIER() __atomic_thread_fence(__ATOMIC_SEQ_CST)
-#endif
 
 bool rb_init(ring_buffer_t *rb, sample_t *storage, uint32_t capacity)
 {
