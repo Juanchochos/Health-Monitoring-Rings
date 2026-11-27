@@ -1,7 +1,7 @@
 #pragma once
 
 // Byte-exact encoders for every BLE characteristic. Plain C with no
-// Arduino/Bluefruit dependency so they are covered by host tests.
+// Arduino/NimBLE dependency so they are covered by host tests.
 
 #include <stdbool.h>
 #include <stddef.h>

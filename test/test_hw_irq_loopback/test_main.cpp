@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <unity.h>
 
+#include "ble_sink.h"
 #include "board_config.h"
 #include "hal_irq.h"
 #include "hal_timestamp.h"
@@ -119,6 +120,20 @@ static void test_edges_timestamped_idle(void)
   check_latency(r);
 }
 
+// Bluetooth runs on core 0 and the GPIO ISR on core 1, so advertising must not
+// move the latency budget.
+static void test_edges_timestamped_while_ble_advertises(void)
+{
+  static BleSink sink(false);
+  TEST_ASSERT_TRUE(sink.begin());
+  delay(500);
+  TEST_ASSERT_TRUE(hal_irq_attach_timestamped(0, PIN_TEST_SENSE, on_edge));
+  const LatencyResult r = measure_edges();
+  printf("ble: avg %lu us, max %lu us, missed %lu\n", (unsigned long)r.avg_us,
+         (unsigned long)r.max_us, (unsigned long)r.missed);
+  check_latency(r);
+}
+
 void setup()
 {
   delay(2000);
@@ -128,6 +143,7 @@ void setup()
   RUN_TEST(test_jumper_is_present);
   RUN_TEST(test_no_edges_while_line_idles_high);
   RUN_TEST(test_edges_timestamped_idle);
+  RUN_TEST(test_edges_timestamped_while_ble_advertises);
   UNITY_END();
 }
 
