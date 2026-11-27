@@ -83,6 +83,7 @@ bool max30102_read_int_status(uint8_t *status)
 
 bool max30102_configure(const max30102_config_t *cfg)
 {
+  // Encode the configuration parameters
   uint8_t sr, pw, rge, avg;
   if (!encode_sample_rate(cfg->sample_rate_hz, &sr) ||
       !encode_pulse_width(cfg->pulse_width_us, &pw) ||
@@ -91,6 +92,7 @@ bool max30102_configure(const max30102_config_t *cfg)
     return false;
   }
 
+  // Write the RESET command to the MODE_CONFIG register
   if (!max30102_write_reg(MAX30102_REG_MODE_CONFIG, MAX30102_MODE_RESET)) {
     return false;
   }
@@ -108,6 +110,7 @@ bool max30102_configure(const max30102_config_t *cfg)
   const uint8_t spo2_cfg =
       MAX30102_SPO2_ADC_RGE(rge) | MAX30102_SPO2_SR(sr) | MAX30102_SPO2_LED_PW(pw);
 
+  // Write the configuration to the registers 
   bool ok = max30102_write_reg(MAX30102_REG_FIFO_CONFIG, fifo_cfg) &&
             max30102_write_reg(MAX30102_REG_SPO2_CONFIG, spo2_cfg) &&
             max30102_write_reg(MAX30102_REG_LED1_PA, cfg->led_red_pa) &&
@@ -121,7 +124,7 @@ bool max30102_configure(const max30102_config_t *cfg)
   if (!ok) {
     return false;
   }
-
+  // Read the FIFO_CONFIG and SPO2_CONFIG registers to check if the configuration is correct
   uint8_t fifo_rb = 0, spo2_rb = 0;
   return max30102_read_reg(MAX30102_REG_FIFO_CONFIG, &fifo_rb) &&
          max30102_read_reg(MAX30102_REG_SPO2_CONFIG, &spo2_rb) && fifo_rb == fifo_cfg &&

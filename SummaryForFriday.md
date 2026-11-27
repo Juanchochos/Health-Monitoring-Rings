@@ -137,7 +137,7 @@ Read these in order:
    - Know the main knobs: ECG 256 Hz and gain 40 V/V, PPG 100 Hz and LED current `0x24`.
    - These are what you'll tune on Friday.
 2. **`lib/app/sensor_setup.cpp`** (10 min)
-   - It turns the settings above into driver configurations. Both phases share it.
+   - It turns the settings above into driver configurations.
 3. **`max30102.cpp`, function `configure`** (20 min)
    - Reset, set the FIFO, set SpO2 mode (Red and IR), set LED currents, then read back to verify.
    - Concept to grasp: the FIFO holds up to 32 samples, and you read them in bursts.
