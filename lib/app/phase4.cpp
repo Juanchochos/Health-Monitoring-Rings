@@ -1,7 +1,7 @@
 // Phase 4: full pipeline.
-//   acq task (HIGH)    : INTB/INT edges -> burst FIFO reads -> ring buffers
-//   dsp task (NORMAL)  : ring buffers -> filters, QRS, PPG, SpO2, PAT -> queues
-//   loop task (LOW)    : queues -> telemetry sinks (USB serial, BLE)
+//   acq task (prio 5, core 1)  : INTB/INT edges -> burst FIFO reads -> ring buffers
+//   dsp task (prio 3, core 1)  : ring buffers -> filters, QRS, PPG, SpO2, PAT -> queues
+//   loop task (prio 1, core 1) : queues -> telemetry sinks (USB serial, BLE on core 0)
 
 #include <Arduino.h>
 
@@ -76,8 +76,6 @@ void phase4_setup()
   }
   hal_led_init();
 
-  // Sinks start first: BLE brings up the SoftDevice, which must own PPI
-  // before hal_timestamp routes the GPIOTE events.
   g_fanout.add(&g_serial);
 #if BLE_ENABLE
   g_fanout.add(&g_ble);
@@ -95,7 +93,7 @@ void phase4_setup()
     hal_led_halt_with_code(kBlinkDspStartFail);
   }
   if (!acq_start(dsp_task_handle())) {
-    Serial.println("# FATAL: could not start acquisition (GPIOTE/PPI allocation failed)");
+    Serial.println("# FATAL: could not start acquisition (interrupt attach failed)");
     hal_led_halt_with_code(kBlinkAcqStartFail);
   }
   Serial.println("# Phase 4: DSP + telemetry running");

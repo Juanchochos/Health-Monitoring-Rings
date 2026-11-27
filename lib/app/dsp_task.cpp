@@ -2,12 +2,13 @@
 
 #include "acq_task.h"
 #include "app_config.h"
+#include "board_config.h"
 #include "dsp_pipeline.h"
 #include "ring_buffer.h"
 
 namespace {
 
-constexpr uint32_t kTaskStackWords = 1024;
+constexpr uint32_t kTaskStackBytes = 8192;  // ESP32 FreeRTOS sizes stacks in bytes
 constexpr uint32_t kIdleWaitMs = 100;
 constexpr UBaseType_t kBeatQueueLen = 8;
 constexpr UBaseType_t kRawQueueLen = 128;
@@ -157,8 +158,8 @@ bool dsp_task_start(TaskHandle_t telemetry_task)
   if (!g_q_vitals || !g_q_beats || !g_q_raw) {
     return false;
   }
-  return xTaskCreate(dsp_task, "dsp", kTaskStackWords, nullptr, TASK_PRIO_NORMAL, &g_task) ==
-         pdPASS;
+  return xTaskCreatePinnedToCore(dsp_task, "dsp", kTaskStackBytes, nullptr, TASK_PRIO_DSP,
+                                 &g_task, APP_CORE) == pdPASS;
 }
 
 TaskHandle_t dsp_task_handle() { return g_task; }

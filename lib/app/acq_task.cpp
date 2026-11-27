@@ -15,7 +15,7 @@ constexpr uint32_t kNotifyPpg = 1u << 1;
 constexpr uint8_t kSlotEcg = 0;
 constexpr uint8_t kSlotPpg = 1;
 constexpr uint8_t kMaxStuckRetries = 3;
-constexpr uint32_t kTaskStackWords = 1024;
+constexpr uint32_t kTaskStackBytes = 4096;  // ESP32 FreeRTOS sizes stacks in bytes
 
 constexpr uint32_t kEcgIrqIntervalMs = 1000UL * ECG_FIFO_THRESHOLD / ECG_SAMPLE_RATE_HZ;
 constexpr uint32_t kPpgIrqIntervalMs = 1000UL * PPG_FIFO_THRESHOLD / PPG_SAMPLE_RATE_HZ;
@@ -36,6 +36,9 @@ ts_recon_t g_ppg_recon;
 TaskHandle_t g_task = nullptr;
 TaskHandle_t g_consumer = nullptr;
 
+// Guards the edge time/count pair shared between the ISRs and the task.
+portMUX_TYPE g_edge_mux = portMUX_INITIALIZER_UNLOCKED;
+
 volatile uint32_t g_ecg_edge_us = 0;
 volatile uint32_t g_ppg_edge_us = 0;
 volatile uint32_t g_ecg_edge_count = 0;
@@ -53,22 +56,30 @@ bool g_ppg_have_last = false;
 TickType_t g_ecg_last_service = 0;
 TickType_t g_ppg_last_service = 0;
 
-void on_ecg_edge(uint32_t t_edge_us)
+void IRAM_ATTR on_ecg_edge(uint32_t t_edge_us)
 {
+  portENTER_CRITICAL_ISR(&g_edge_mux);
   g_ecg_edge_us = t_edge_us;
   g_ecg_edge_count = g_ecg_edge_count + 1;
+  portEXIT_CRITICAL_ISR(&g_edge_mux);
   BaseType_t woken = pdFALSE;
   xTaskNotifyFromISR(g_task, kNotifyEcg, eSetBits, &woken);
-  portYIELD_FROM_ISR(woken);
+  if (woken) {
+    portYIELD_FROM_ISR();
+  }
 }
 
-void on_ppg_edge(uint32_t t_edge_us)
+void IRAM_ATTR on_ppg_edge(uint32_t t_edge_us)
 {
+  portENTER_CRITICAL_ISR(&g_edge_mux);
   g_ppg_edge_us = t_edge_us;
   g_ppg_edge_count = g_ppg_edge_count + 1;
+  portEXIT_CRITICAL_ISR(&g_edge_mux);
   BaseType_t woken = pdFALSE;
   xTaskNotifyFromISR(g_task, kNotifyPpg, eSetBits, &woken);
-  portYIELD_FROM_ISR(woken);
+  if (woken) {
+    portYIELD_FROM_ISR();
+  }
 }
 
 void count_gap(uint32_t t, uint32_t *last, bool *have_last, float period_us, uint32_t *gaps)
@@ -89,10 +100,10 @@ void count_gap(uint32_t t, uint32_t *last, bool *have_last, float period_us, uin
 bool take_edge(volatile uint32_t *edge_count, uint32_t *serviced, volatile uint32_t *edge_us,
                uint32_t *t_edge)
 {
-  taskENTER_CRITICAL();
+  portENTER_CRITICAL(&g_edge_mux);
   uint32_t count = *edge_count;
   *t_edge = *edge_us;
-  taskEXIT_CRITICAL();
+  portEXIT_CRITICAL(&g_edge_mux);
   uint32_t new_edges = count - *serviced;
   *serviced = count;
   return new_edges == 1;
@@ -257,13 +268,12 @@ void acq_init()
 bool acq_start(TaskHandle_t consumer)
 {
   g_consumer = consumer;
-  if (xTaskCreate(acq_task, "acq", kTaskStackWords, nullptr, TASK_PRIO_HIGH, &g_task) != pdPASS) {
+  if (xTaskCreatePinnedToCore(acq_task, "acq", kTaskStackBytes, nullptr, TASK_PRIO_ACQ, &g_task,
+                              APP_CORE) != pdPASS) {
     return false;
   }
-  bool ok = hal_irq_attach_timestamped(kSlotEcg, PIN_ECG_INTB, TS_PPI_CH_ECG, TS_CC_ECG,
-                                       on_ecg_edge) &&
-            hal_irq_attach_timestamped(kSlotPpg, PIN_PPG_INT, TS_PPI_CH_PPG, TS_CC_PPG,
-                                       on_ppg_edge);
+  bool ok = hal_irq_attach_timestamped(kSlotEcg, PIN_ECG_INTB, on_ecg_edge) &&
+            hal_irq_attach_timestamped(kSlotPpg, PIN_PPG_INT, on_ppg_edge);
   // Lines may already be low from samples queued before the interrupts were
   // attached; the stuck-line check in the task drains them on its first pass.
   xTaskNotify(g_task, 0, eNoAction);
