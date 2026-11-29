@@ -72,8 +72,12 @@ bool check_ecg()
   Serial.printf("[%s] MAX30003 INFO=0x%06lX (revision %u)\n", pass ? "PASS" : "FAIL",
                 (unsigned long)info, revision);
   if (!pass) {
-    Serial.println(info == 0 ? "  MISO stuck low or chip unpowered"
-                             : "  MISO stuck high: check CS (D10), SCK, MISO wiring");
+    if (info == 0) {
+      Serial.println("  MISO stuck low or chip unpowered");
+    } else {
+      Serial.printf("  MISO stuck high: check CS (GPIO %d), SCK (GPIO %d), MISO (GPIO %d)\n",
+                    PIN_ECG_CS, PIN_ECG_SCK, PIN_ECG_MISO);
+    }
   } else if (pattern != 0x5) {
     Serial.printf("  WARNING: INFO[23:20]=0x%X, datasheet fixed pattern is 0x5\n", pattern);
   }

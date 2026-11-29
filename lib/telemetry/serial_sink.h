@@ -2,7 +2,7 @@
 
 #include "telemetry_sink.h"
 
-// USB CDC serial output.
+// UART serial output (CP2102 USB-UART bridge; host_connected() is effectively always true).
 //
 // Vitals mode:
 //   V,t_us,hr_bpm,pr_bpm,spo2_pct,r_ratio,pat_foot_us,pat_peak_us,flags   (1 Hz)

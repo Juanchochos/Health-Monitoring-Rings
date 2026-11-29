@@ -1,5 +1,7 @@
 # Ring Cardiovascular Monitor Firmware Plan
 
+> MCU changed to the ESP32 NodeMCU-32S. Hardware-layer details (timer, interrupts, BLE stack, pins) in this document describe the old nRF52840 build; see `ESP32_TRANSITION_PLAN.md` and `README.md` for the current ones.
+
 PlatformIO + Adafruit nRF52 Arduino firmware for a MAX30003 (ECG, SPI) + MAX30102 (PPG, I2C) health ring. It is built in four decoupled layers (HAL/Drivers, Buffering, DSP/Biometrics, Telemetry) and delivered in four phased milestones. Features: hardware-captured microsecond timestamps, lock-free SPSC ring buffers, Pan-Tompkins HR, PPG PR/SpO2, PAT (foot and peak), and USB-serial + BLE GATT telemetry.
 
 Target hardware: Nordic nRF52840. Prototyping on the Adafruit Feather nRF52840 Express, migrating to a custom PCB with the Fanstel BT840 module (nRF52840-QIAA).
@@ -9,7 +11,7 @@ Target hardware: Nordic nRF52840. Prototyping on the Adafruit Feather nRF52840 E
 
 ## 1. Decisions locked in
 
-- Framework: Adafruit nRF52 Arduino core (FreeRTOS + Bluefruit/S140 SoftDevice) built with PlatformIO. GPIOTE/PPI/TIMER are touched at register level only inside the HAL.
+- Framework: Arduino-ESP32 2.0.17 (FreeRTOS, dual core) + NimBLE-Arduino, built with PlatformIO.
 - Clock: the MAX30003WING's onboard 32.768 kHz crystal drives FCLK, so the MCU does not generate it. The custom PCB will provide its own oscillator.
 - Rates: ECG 256 Hz (`FMSTR=00`, `RATE=01`), PPG 100 Hz. Both are compile-time settings in config.
 - Interrupt path: the GPIOTE falling edge latches a 1 MHz TIMER count through PPI (zero software latency). The handler then notifies an acquisition task, which does the burst read and pushes into the ring buffers.

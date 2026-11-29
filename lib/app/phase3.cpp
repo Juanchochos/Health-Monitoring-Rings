@@ -1,4 +1,4 @@
-// Phase 3: GPIOTE interrupts, hardware timestamps and ring buffers.
+// Phase 3: GPIO interrupts, ISR timestamps and ring buffers.
 // The acquisition task fills the ring buffers; this loop drains them into the
 // same "timestamp_us,ecg,red,ir" CSV as Phase 2 and prints a '#'-prefixed
 // stats line every STATS_PERIOD_MS to verify zero loss.
@@ -101,7 +101,7 @@ void phase3_setup()
   hal_timestamp_init();
   acq_init();
   if (!acq_start(xTaskGetCurrentTaskHandle())) {
-    Serial.println("# FATAL: could not start acquisition (GPIOTE/PPI allocation failed)");
+    Serial.println("# FATAL: could not start acquisition (interrupt attach failed)");
     hal_led_halt_with_code(kBlinkAcqStartFail);
   }
   hal_led_set(true);

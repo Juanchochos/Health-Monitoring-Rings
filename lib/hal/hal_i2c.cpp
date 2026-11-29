@@ -23,9 +23,7 @@ static bool read_chunk(uint8_t addr, uint8_t reg, uint8_t *buf, size_t len)
 
 void hal_i2c_init(void)
 {
-  PPG_I2C_PORT.setPins(PIN_PPG_SDA, PIN_PPG_SCL);
-  PPG_I2C_PORT.begin();
-  PPG_I2C_PORT.setClock(PPG_I2C_HZ);
+  PPG_I2C_PORT.begin(PIN_PPG_SDA, PIN_PPG_SCL, PPG_I2C_HZ);
 }
 
 bool hal_i2c_probe(uint8_t addr)

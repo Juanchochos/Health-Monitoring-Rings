@@ -4,7 +4,7 @@
 Accepts "timestamp,ecg,red,ir" lines and plotter-mode "ecg,red,ir" lines;
 anything else (headers, '#' diagnostics, vitals lines) is ignored.
 
-    python tools/plot_serial.py /dev/ttyACM0 --seconds 5
+    python tools/plot_serial.py /dev/ttyUSB0 --seconds 5
 """
 
 import argparse

@@ -1,71 +1,68 @@
 #include "ble_sink.h"
 
-#include <bluefruit.h>
+#include <NimBLEDevice.h>
 #include <math.h>
 
 #include "app_config.h"
 
 namespace {
 
-// Base 4f9a0000-7c1e-4b6d-9a2f-3e8c5d1b7a60, little-endian; byte 12 is the
-// 16-bit short id.
-#define CARDIO_UUID(id) \
-  {0x60, 0x7a, 0x1b, 0x5d, 0x8c, 0x3e, 0x2f, 0x9a, 0x6d, 0x4b, 0x1e, 0x7c, (id), 0x00, 0x9a, 0x4f}
+// Custom base 4f9a0000-7c1e-4b6d-9a2f-3e8c5d1b7a60; the low 16 bits of the
+// first field are the short id.
+const char *const kUuidService = "4f9a0001-7c1e-4b6d-9a2f-3e8c5d1b7a60";
+const char *const kUuidBeat = "4f9a0002-7c1e-4b6d-9a2f-3e8c5d1b7a60";
+const char *const kUuidStatus = "4f9a0003-7c1e-4b6d-9a2f-3e8c5d1b7a60";
+const char *const kUuidRaw = "4f9a0004-7c1e-4b6d-9a2f-3e8c5d1b7a60";
 
-const uint8_t kUuidService[16] = CARDIO_UUID(0x01);
-const uint8_t kUuidBeat[16] = CARDIO_UUID(0x02);
-const uint8_t kUuidStatus[16] = CARDIO_UUID(0x03);
-const uint8_t kUuidRaw[16] = CARDIO_UUID(0x04);
+constexpr uint16_t kUuidHrs = 0x180D;
+constexpr uint16_t kUuidHrm = 0x2A37;
+constexpr uint16_t kUuidBsl = 0x2A38;
+constexpr uint16_t kUuidPlx = 0x1822;
+constexpr uint16_t kUuidPlxCont = 0x2A5F;
+constexpr uint16_t kUuidPlxFeat = 0x2A60;
 
 constexpr uint8_t kBodySensorFinger = 3;
 constexpr uint16_t kRawMtu = 247;
+constexpr uint16_t kRawDataLen = 251;  // link-layer payload octets (Data Length Extension)
 constexpr uint32_t kHrmKeepaliveMs = 2000;
 
-BLEService g_hrs(UUID16_SVC_HEART_RATE);
-BLECharacteristic g_hrm(UUID16_CHR_HEART_RATE_MEASUREMENT);
-BLECharacteristic g_bsl(UUID16_CHR_BODY_SENSOR_LOCATION);
+NimBLEServer *g_server = nullptr;
+NimBLECharacteristic *g_hrm = nullptr;
+NimBLECharacteristic *g_plx_cont = nullptr;
+NimBLECharacteristic *g_beat = nullptr;
+NimBLECharacteristic *g_status = nullptr;
+NimBLECharacteristic *g_raw = nullptr;
 
-BLEService g_plx(UUID16_SVC_PLX);
-BLECharacteristic g_plx_cont(UUID16_CHR_PLX_CONTINUOUS_MEAS);
-BLECharacteristic g_plx_feat(UUID16_CHR_PLX_FEATURES);
-
-BLEService g_cardio(kUuidService);
-BLECharacteristic g_beat(kUuidBeat);
-BLECharacteristic g_status(kUuidStatus);
-BLECharacteristic g_raw(kUuidRaw);
-
-volatile uint16_t g_conn_hdl = BLE_CONN_HANDLE_INVALID;
+volatile uint16_t g_conn_hdl = BLE_HS_CONN_HANDLE_NONE;
 bool g_raw_enabled = false;
 
-void on_connect(uint16_t conn_hdl)
-{
-  g_conn_hdl = conn_hdl;
-  if (g_raw_enabled) {
-    BLEConnection *conn = Bluefruit.Connection(conn_hdl);
-    conn->requestPHY(BLE_GAP_PHY_2MBPS);
-    conn->requestDataLengthUpdate();
-    conn->requestMtuExchange(kRawMtu);
+class ServerCallbacks : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer *server, ble_gap_conn_desc *desc) override
+  {
+    g_conn_hdl = desc->conn_handle;
+    if (g_raw_enabled) {
+      server->setDataLen(desc->conn_handle, kRawDataLen);
+    }
   }
-}
 
-void on_disconnect(uint16_t conn_hdl, uint8_t reason)
-{
-  (void)reason;
-  if (conn_hdl == g_conn_hdl) {
-    g_conn_hdl = BLE_CONN_HANDLE_INVALID;
+  void onDisconnect(NimBLEServer *server, ble_gap_conn_desc *desc) override
+  {
+    if (desc->conn_handle == g_conn_hdl) {
+      g_conn_hdl = BLE_HS_CONN_HANDLE_NONE;
+    }
   }
-}
+};
 
-void setup_notify_chr(BLECharacteristic &c, uint8_t props, uint16_t len, bool fixed)
+ServerCallbacks g_server_callbacks;
+
+bool connected() { return g_conn_hdl != BLE_HS_CONN_HANDLE_NONE; }
+
+bool subscribed(NimBLECharacteristic *c) { return c != nullptr && c->getSubscribedCount() > 0; }
+
+void notify(NimBLECharacteristic *c, const uint8_t *buf, size_t len)
 {
-  c.setProperties(props);
-  c.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
-  if (fixed) {
-    c.setFixedLen(len);
-  } else {
-    c.setMaxLen(len);
-  }
-  c.begin();
+  c->setValue(buf, len);
+  c->notify();
 }
 
 }  // namespace
@@ -73,69 +70,74 @@ void setup_notify_chr(BLECharacteristic &c, uint8_t props, uint16_t len, bool fi
 bool BleSink::begin()
 {
   g_raw_enabled = raw_enabled_;
+  NimBLEDevice::init(BLE_DEVICE_NAME);
   if (raw_enabled_) {
-    Bluefruit.configPrphBandwidth(BANDWIDTH_MAX);
+    NimBLEDevice::setMTU(kRawMtu);
   }
-  if (!Bluefruit.begin()) {
-    return false;
-  }
-  Bluefruit.autoConnLed(false);  // LED_BLUE is not a status LED on the ring
-  Bluefruit.setName(BLE_DEVICE_NAME);
-  Bluefruit.Periph.setConnectCallback(on_connect);
-  Bluefruit.Periph.setDisconnectCallback(on_disconnect);
+  g_server = NimBLEDevice::createServer();
+  g_server->setCallbacks(&g_server_callbacks, false);
 
-  g_hrs.begin();
-  setup_notify_chr(g_hrm, CHR_PROPS_NOTIFY, BLE_HRM_MAX_LEN, false);
-  setup_notify_chr(g_bsl, CHR_PROPS_READ, 1, true);
-  g_bsl.write8(kBodySensorFinger);
+  NimBLEService *hrs = g_server->createService(NimBLEUUID(kUuidHrs));
+  g_hrm = hrs->createCharacteristic(NimBLEUUID(kUuidHrm), NIMBLE_PROPERTY::NOTIFY,
+                                    BLE_HRM_MAX_LEN);
+  NimBLECharacteristic *bsl =
+      hrs->createCharacteristic(NimBLEUUID(kUuidBsl), NIMBLE_PROPERTY::READ, 1);
+  bsl->setValue(&kBodySensorFinger, 1);
 
-  g_plx.begin();
-  setup_notify_chr(g_plx_cont, CHR_PROPS_NOTIFY, BLE_PLX_CONT_LEN, true);
-  setup_notify_chr(g_plx_feat, CHR_PROPS_READ, BLE_PLX_FEATURES_LEN, true);
+  NimBLEService *plx = g_server->createService(NimBLEUUID(kUuidPlx));
+  g_plx_cont = plx->createCharacteristic(NimBLEUUID(kUuidPlxCont), NIMBLE_PROPERTY::NOTIFY,
+                                         BLE_PLX_CONT_LEN);
+  NimBLECharacteristic *plx_feat = plx->createCharacteristic(
+      NimBLEUUID(kUuidPlxFeat), NIMBLE_PROPERTY::READ, BLE_PLX_FEATURES_LEN);
   uint8_t feat[BLE_PLX_FEATURES_LEN];
   ble_plx_features_encode(feat);
-  g_plx_feat.write(feat, sizeof(feat));
+  plx_feat->setValue(feat, sizeof(feat));
 
-  g_cardio.begin();
-  setup_notify_chr(g_beat, CHR_PROPS_READ | CHR_PROPS_NOTIFY, BLE_BEAT_LEN, true);
-  setup_notify_chr(g_status, CHR_PROPS_READ | CHR_PROPS_NOTIFY, BLE_STATUS_LEN, true);
+  NimBLEService *cardio = g_server->createService(kUuidService);
+  g_beat = cardio->createCharacteristic(kUuidBeat, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY,
+                                        BLE_BEAT_LEN);
+  g_status = cardio->createCharacteristic(
+      kUuidStatus, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY, BLE_STATUS_LEN);
   if (raw_enabled_) {
-    setup_notify_chr(g_raw, CHR_PROPS_NOTIFY, kRawMtu - 3, false);
+    g_raw = cardio->createCharacteristic(kUuidRaw, NIMBLE_PROPERTY::NOTIFY, kRawMtu - 3);
   }
 
-  Bluefruit.Advertising.addFlags(BLE_GAP_ADV_FLAGS_LE_ONLY_GENERAL_DISC_MODE);
-  Bluefruit.Advertising.addTxPower();
-  Bluefruit.Advertising.addService(g_hrs, g_plx);
-  Bluefruit.ScanResponse.addName();
-  Bluefruit.Advertising.restartOnDisconnect(true);
-  Bluefruit.Advertising.setInterval(32, 244);  // 20 ms fast, 152.5 ms slow (0.625 ms units)
-  Bluefruit.Advertising.setFastTimeout(30);
-  return Bluefruit.Advertising.start(0);
+  hrs->start();
+  plx->start();
+  cardio->start();
+
+  NimBLEAdvertising *adv = NimBLEDevice::getAdvertising();
+  adv->addServiceUUID(NimBLEUUID(kUuidHrs));
+  adv->addServiceUUID(NimBLEUUID(kUuidPlx));
+  adv->addTxPower();
+  adv->setScanResponse(true);  // device name goes in the scan response
+  adv->setMinInterval(32);     // 20 ms (0.625 ms units)
+  adv->setMaxInterval(244);    // 152.5 ms
+  return adv->start();
 }
 
 void BleSink::notify_hrm(uint16_t hr_bpm, bool contact, uint32_t rr_us)
 {
-  if (!g_hrm.notifyEnabled()) {
+  if (!subscribed(g_hrm)) {
     return;
   }
   uint8_t buf[BLE_HRM_MAX_LEN];
   const uint16_t rr = ble_rr_to_1024(rr_us);
   const size_t len = ble_hrm_encode(buf, hr_bpm, contact, &rr, rr_us ? 1 : 0);
-  if (g_hrm.notify(buf, (uint16_t)len)) {
-    last_hrm_ms_ = millis();
-  }
+  notify(g_hrm, buf, len);
+  last_hrm_ms_ = millis();
 }
 
 void BleSink::publish_vitals(const vitals_t &v)
 {
   last_vitals_ = v;
-  if (g_conn_hdl == BLE_CONN_HANDLE_INVALID) {
+  if (!connected()) {
     return;
   }
-  if (g_plx_cont.notifyEnabled()) {
+  if (subscribed(g_plx_cont)) {
     uint8_t buf[BLE_PLX_CONT_LEN];
     ble_plx_continuous_encode(buf, &v);
-    g_plx_cont.notify(buf, sizeof(buf));
+    notify(g_plx_cont, buf, sizeof(buf));
   }
   // Without beats (no contact, warming up) keep the HR view current.
   if (millis() - last_hrm_ms_ >= kHrmKeepaliveMs) {
@@ -149,12 +151,12 @@ void BleSink::publish_beat(const beat_event_t &b)
 {
   uint8_t buf[BLE_BEAT_LEN];
   ble_beat_encode(buf, &b);
-  g_beat.write(buf, sizeof(buf));
-  if (g_conn_hdl == BLE_CONN_HANDLE_INVALID) {
+  g_beat->setValue(buf, sizeof(buf));
+  if (!connected()) {
     return;
   }
-  if (g_beat.notifyEnabled()) {
-    g_beat.notify(buf, sizeof(buf));
+  if (subscribed(g_beat)) {
+    g_beat->notify();
   }
   if (b.flags & VITALS_FLAG_HR_VALID) {
     const float hr = (last_vitals_.flags & VITALS_FLAG_HR_VALID)
@@ -168,26 +170,30 @@ void BleSink::publish_status(const telemetry_status_t &s)
 {
   uint8_t buf[BLE_STATUS_LEN];
   ble_status_encode(buf, &s);
-  g_status.write(buf, sizeof(buf));
-  if (g_conn_hdl != BLE_CONN_HANDLE_INVALID && g_status.notifyEnabled()) {
-    g_status.notify(buf, sizeof(buf));
+  g_status->setValue(buf, sizeof(buf));
+  if (connected() && subscribed(g_status)) {
+    g_status->notify();
   }
 }
 
 bool BleSink::wants_raw() const
 {
-  return raw_enabled_ && g_conn_hdl != BLE_CONN_HANDLE_INVALID && g_raw.notifyEnabled();
+  return raw_enabled_ && connected() && subscribed(g_raw);
 }
 
 void BleSink::publish_raw(const raw_record_t &r)
 {
-  const uint16_t hdl = g_conn_hdl;
-  if (hdl == BLE_CONN_HANDLE_INVALID) {
+  if (!raw_enabled_ || g_raw == nullptr) {
     raw_count_ = 0;
     return;
   }
-  BLEConnection *conn = Bluefruit.Connection(hdl);
-  const size_t per_packet = conn ? ble_raw_records_per_packet(conn->getMtu() - 3) : 0;
+  const uint16_t hdl = g_conn_hdl;
+  if (hdl == BLE_HS_CONN_HANDLE_NONE) {
+    raw_count_ = 0;
+    return;
+  }
+  const uint16_t mtu = g_server->getPeerMTU(hdl);
+  const size_t per_packet = mtu > 3 ? ble_raw_records_per_packet(mtu - 3) : 0;
   // A 23-byte MTU would need one notification per sample; wait for the
   // larger MTU requested on connect instead.
   if (per_packet < 4) {
@@ -197,7 +203,7 @@ void BleSink::publish_raw(const raw_record_t &r)
   if (raw_count_ >= per_packet || raw_count_ >= kRawMaxRecords) {
     uint8_t buf[1 + kRawMaxRecords * BLE_RAW_RECORD_LEN];
     const size_t len = ble_raw_encode(buf, raw_pending_, raw_count_);
-    g_raw.notify(buf, (uint16_t)len);
+    notify(g_raw, buf, len);
     raw_count_ = 0;
   }
 }

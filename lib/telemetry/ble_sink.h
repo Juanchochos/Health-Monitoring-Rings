@@ -3,7 +3,7 @@
 #include "ble_payload.h"
 #include "telemetry_sink.h"
 
-// Bluefruit GATT server:
+// NimBLE GATT server:
 //   Heart Rate (0x180D): Measurement 0x2A37 (notify, contact bits + RR),
 //                        Body Sensor Location 0x2A38 = finger.
 //   Pulse Oximeter (0x1822): PLX Continuous 0x2A5F (notify, SpO2 + PR SFLOAT),
@@ -11,9 +11,6 @@
 //   Custom service 4f9a0001-7c1e-4b6d-9a2f-3e8c5d1b7a60:
 //     ...0002 beat/PAT (read, notify), ...0003 status (read, notify),
 //     ...0004 raw waveform (notify; only when raw streaming is enabled).
-//
-// begin() starts the SoftDevice, so it must run before hal_timestamp_init():
-// once the SoftDevice is up, PPI is configured through sd_ppi_* calls.
 class BleSink : public TelemetrySink {
  public:
   explicit BleSink(bool raw_enabled) : raw_enabled_(raw_enabled) {}

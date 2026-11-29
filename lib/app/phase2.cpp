@@ -3,7 +3,7 @@
 //   timestamp_us,ecg,red,ir
 // using the most recent PPG sample at or before each ECG sample. Timestamps
 // are micros() at read time, back-filled by the nominal sample period; Phase 3
-// replaces them with hardware-captured edges. Lines starting with '#' are
+// replaces them with edges timestamped by the GPIO ISR reading esp_timer. Lines starting with '#' are
 // diagnostics and are suppressed in CSV_PLOTTER_MODE.
 
 #include <Arduino.h>
