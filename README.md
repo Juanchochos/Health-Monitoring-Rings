@@ -7,7 +7,7 @@ Firmware for a cardiovascular-monitoring ring:
 
 It reports heart rate (ECG), pulse rate and SpO2 (PPG), and pulse arrival time (PAT, from the R-peak to the PPG foot and to the PPG peak). Output goes over USB serial and BLE.
 
-`FIRMWARE_PLAN.md` contains the full design.
+`docs/FIRMWARE_PLAN.md` contains the full design; `docs/` also holds the ESP32 transition plan and meeting notes.
 
 ## Layout
 
@@ -23,6 +23,7 @@ It reports heart rate (ECG), pulse rate and SpO2 (PPG), and pulse arrival time (
 | `lib/app` | Phase entry points, acquisition task, DSP task |
 | `test/` | Unity host tests (`pio test -e native`) and on-board tests (`test/test_hw_*`, `pio test -e esp32_test`) |
 | `tools/` | Serial logger and live plotter |
+| `webapp/` | Local Web Bluetooth dashboard: live values and ECG / PPG IR / PPG red waveforms (see `webapp/README.md`) |
 
 ## Setup
 
@@ -138,7 +139,7 @@ The device advertises as `CardioRing` using the NimBLE stack (BLE 4.2, running o
 
 All integers are little-endian.
 
-The raw characteristic exists only when built with `-DBLE_RAW_STREAM_ENABLE=1`. In that build, the ESP32 sets a preferred 247-byte MTU and asks for the 251-byte data length, but the BLE central must start the MTU exchange; until it does, the raw stream stays idle. The ESP32 is BLE 4.2, so the raw stream runs on the 1M PHY only (no 2M PHY); throughput is lower than on a BLE 5 part.
+The raw characteristic is built in by default (`BLE_RAW_STREAM_ENABLE=1`; set it to 0 to remove it). Raw records are only produced while a client is subscribed. The ESP32 sets a preferred 247-byte MTU and asks for the 251-byte data length, but the BLE central must start the MTU exchange; until it does, the raw stream stays idle. The ESP32 is BLE 4.2, so the raw stream runs on the 1M PHY only (no 2M PHY); throughput is lower than on a BLE 5 part.
 
 ### Configuration
 

@@ -129,6 +129,8 @@
 // Name shown when scanning for the device.
 #define BLE_DEVICE_NAME           "CardioRing"
 #ifndef BLE_RAW_STREAM_ENABLE
-// 1 = also stream raw waveforms over BLE (needs a large MTU; ESP32 is BLE 4.2, 1M PHY only).
-#define BLE_RAW_STREAM_ENABLE     0       // requests a 247-byte MTU on connect
+// 1 = also offer raw waveforms over BLE (needs a large MTU; ESP32 is BLE 4.2, 1M PHY only).
+// Raw records are only produced while a client subscribes, so idle cost is nil.
+// The web app in webapp/ uses this stream for its waveform plots.
+#define BLE_RAW_STREAM_ENABLE     1       // requests a 247-byte MTU on connect
 #endif
