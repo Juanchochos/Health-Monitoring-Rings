@@ -58,7 +58,7 @@ void ppg_int_diag_setup()
   max30102_read_reg(MAX30102_REG_SPO2_CONFIG, &spo2);
   Serial.println("# PPG INT diagnostic");
   Serial.printf("# readback: INT_ENABLE_1=0x%02X INT_ENABLE_2=0x%02X FIFO_CONFIG=0x%02X "
-                "MODE=0x%02X SPO2=0x%02X (expect 80 00 0F 03 %02X)\n",
+                "MODE=0x%02X SPO2=0x%02X (expect 80 00 0F 03 and the SPO2 config you set)\n",
                 en1, en2, fifo_cfg, mode, spo2);
   Serial.println("# t_ms pin0 pin1 pin2 s1 s2 wr ovf rd n edges");
 }

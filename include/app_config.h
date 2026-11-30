@@ -22,9 +22,14 @@
 #define ECG_FIFO_THRESHOLD        16      // 1-32
 
 // Pipeline latency of the MAX30003 decimation/DLPF chain, subtracted from every
-// ECG timestamp. Fill in from the datasheet "ECG latency" table for the chosen
-// rate and DLPF before trusting absolute PAT values.
-#define ECG_AFE_LATENCY_US        0
+// ECG timestamp so the ECG is placed at the moment the signal was really present.
+// Value for 256 sps, FMSTR 32768 Hz, 40 Hz DLPF: 113.610 ms (Analog Devices app
+// note "Chips to Measure ECG and PPG with Temporal Correlation", Table 1; it
+// includes the 1.003 ms ADC delay and is referenced to the INTB edge). That table
+// was measured with the DHPF bypassed; the DHPF is phase-corrected, so any
+// difference with it enabled is expected to be small but is not documented.
+// Recompute it if ECG_SAMPLE_RATE_HZ or ECG_ONCHIP_DLPF_HZ change.
+#define ECG_AFE_LATENCY_US        113610
 
 // ---- MAX30102 PPG -----------------------------------------------------------
 // Output data rate of the PPG sensor in samples per second.
@@ -43,7 +48,10 @@
 #define PPG_FIFO_A_FULL           15      // free slots left when INT fires -> 17 samples
 // Samples waiting in the PPG FIFO when INT fires (derived from the line above).
 #define PPG_FIFO_THRESHOLD        (32 - PPG_FIFO_A_FULL)
-// Pipeline latency of the PPG sensor, subtracted from PPG timestamps (0 = not measured).
+// Pipeline latency of the PPG sensor, subtracted from PPG timestamps. The MAX30102
+// datasheet gives no figure; a sample is written right after its LED pulse and
+// conversion (about the pulse width, 0.4 ms), far below the ~10 ms sample period
+// and the other timing errors, so it is left at 0.
 #define PPG_AFE_LATENCY_US        0
 
 // ---- Ring buffers (power of two) --------------------------------------------
@@ -94,7 +102,9 @@
 // Longest accepted delay from R-peak to PPG foot (us).
 #define PAT_MAX_US                600000UL
 // SpO2 = A*R^2 + B*R + C, where R is the red/IR ratio of ratios. Generic Maxim
-// curve, not calibrated for this hardware.
+// curve, not calibrated for this hardware. On a healthy finger R is about 0.55
+// (SpO2 about 98 %). To calibrate: log R (vitals output) next to a reference
+// fingertip oximeter at several readings (rest, then breath-hold), fit A, B, C.
 #define SPO2_COEF_A               (-45.060f)
 #define SPO2_COEF_B               30.354f
 #define SPO2_COEF_C               94.845f
