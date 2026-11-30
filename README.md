@@ -152,9 +152,9 @@ extends = env:esp32
 build_flags = ${env:esp32.build_flags} -DTELEMETRY_SERIAL_MODE=1
 ```
 
-Two values should be filled in from measurements before trusting absolute numbers:
-- `ECG_AFE_LATENCY_US`: from the MAX30003 latency table for the chosen rate and DLPF. Absolute PAT depends on it.
-- `SPO2_COEF_*`: currently the Maxim reference curve, which is uncalibrated.
+Two values matter for absolute numbers:
+- `ECG_AFE_LATENCY_US`: set to 113610 us (MAX30003 at 256 sps, 40 Hz DLPF, from the Analog Devices application note "Chips to Measure ECG and PPG with Temporal Correlation", Table 1, measured with the DHPF bypassed). Recompute it if the ECG rate or DLPF changes. `PPG_AFE_LATENCY_US` stays 0 (about 0.4 ms, below the other timing errors).
+- `SPO2_COEF_*`: still the generic Maxim reference curve, which is uncalibrated. Calibrate against a reference oximeter before quoting SpO2.
 
 ## Host tests
 
@@ -189,11 +189,11 @@ pio test -e esp32_test -f <suite>
 | `test_hw_ble` | NimBLE starts, all services and characteristics exist, advertising works, publishing with no central connected is safe | Board only |
 | `test_hw_sensors` | PART_ID and INFO, config read-back, 4 s of interrupt acquisition at 256 Hz and 100 Hz with no overflows or gaps | Board with both sensors wired |
 
-Hardware validation of these suites is pending: they have not yet been run on a board, so no measured latency or rate figures are recorded here.
+These suites have not been run on a board. The system itself was validated with real recordings instead (see `docs/HANDOFF_hardware_validation.md`).
 
 ## Implementation notes
 
 - **Lead-off.** It is read from the MAX30003 STATUS register on every FIFO service, not routed to INTB. DCLOFFINT would hold INTB low for as long as an electrode is off, which would stall the FIFO interrupt path.
-- **Edge timestamps.** They are used only when exactly one new edge arrived for a batch at or above the FIFO threshold. Every other batch is timestamped by polling, counted in `polled=` in the stats.
+- **Edge timestamps.** They are used only when exactly one new edge arrived for a batch at or above the FIFO threshold. Every other batch is timestamped by polling, counted in `polled=` in the stats. The stuck-line retry (re-read while the INT pin is still low) skips a line that has an unserviced edge pending, so a new edge is never consumed as a polled read.
 - **PPG timing signal.** Foot and peak are timed on an 8 Hz low-pass copy of the PPG, which avoids the 0.5 Hz high-pass phase distortion. A 5 Hz corner would widen the upstroke and bias the foot by about 4 ms. The baseline through consecutive pulse troughs is removed before the peak search, so respiratory or drift tilt doesn't move the peak.
 - **PPG latency.** A PPG beat is final once the next pulse's upstroke starts, so beat events (and their PAT) arrive about one beat late. Without a following pulse, a 2 s timeout finalizes it.

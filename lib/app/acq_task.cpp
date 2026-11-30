@@ -109,6 +109,17 @@ bool take_edge(volatile uint32_t *edge_count, uint32_t *serviced, volatile uint3
   return new_edges == 1;
 }
 
+// True when an edge has been counted by the ISR but not yet serviced. Such a
+// line is low because of that edge, not because it is stuck, and the pending
+// notification will service it with a hardware timestamp.
+bool edge_pending(volatile uint32_t *edge_count, uint32_t serviced)
+{
+  portENTER_CRITICAL(&g_edge_mux);
+  uint32_t count = *edge_count;
+  portEXIT_CRITICAL(&g_edge_mux);
+  return count != serviced;
+}
+
 bool service_ecg(bool notified)
 {
   uint32_t t_edge = 0;
@@ -238,11 +249,17 @@ void acq_task(void *)
     }
 
     // A line still low after servicing will never produce another falling
-    // edge; drain again until it releases.
-    for (uint8_t i = 0; i < kMaxStuckRetries && hal_irq_pin_is_low(PIN_ECG_INTB); i++) {
+    // edge; drain again until it releases. A line that went low because a new
+    // edge arrived while another sensor was being serviced is not stuck: it is
+    // left for its own notification so the batch keeps its hardware timestamp.
+    for (uint8_t i = 0; i < kMaxStuckRetries && hal_irq_pin_is_low(PIN_ECG_INTB) &&
+                        !edge_pending(&g_ecg_edge_count, g_ecg_edges_serviced);
+         i++) {
       pushed |= service_ecg(false);
     }
-    for (uint8_t i = 0; i < kMaxStuckRetries && hal_irq_pin_is_low(PIN_PPG_INT); i++) {
+    for (uint8_t i = 0; i < kMaxStuckRetries && hal_irq_pin_is_low(PIN_PPG_INT) &&
+                        !edge_pending(&g_ppg_edge_count, g_ppg_edges_serviced);
+         i++) {
       pushed |= service_ppg(false);
     }
 
