@@ -10,7 +10,10 @@
 //                            PLX Features 0x2A60.
 //   Custom service 4f9a0001-7c1e-4b6d-9a2f-3e8c5d1b7a60:
 //     ...0002 beat/PAT (read, notify), ...0003 status (read, notify),
-//     ...0004 raw waveform (notify; only when raw streaming is enabled).
+//     ...0004 raw waveform (notify; only when raw streaming is enabled),
+//     ...0005 ping (write a u32 token; the echo carries token + device time).
+//   Custom notifications start with a per-characteristic u16 sequence number
+//   so the client can count packets lost on the Bluetooth path.
 class BleSink : public TelemetrySink {
  public:
   explicit BleSink(bool raw_enabled) : raw_enabled_(raw_enabled) {}
@@ -31,4 +34,7 @@ class BleSink : public TelemetrySink {
   static constexpr size_t kRawMaxRecords = 15;
   raw_record_t raw_pending_[kRawMaxRecords] = {};
   uint8_t raw_count_ = 0;
+  uint16_t seq_beat_ = 0;
+  uint16_t seq_status_ = 0;
+  uint16_t seq_raw_ = 0;
 };

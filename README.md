@@ -133,11 +133,12 @@ The device advertises as `CardioRing` using the NimBLE stack (BLE 4.2, running o
 | | 0x2A38 Body Sensor Location | `3` (finger) |
 | Pulse Oximeter 0x1822 | 0x2A5F PLX Continuous (notify, 1 Hz) | flags=0, SpO2 SFLOAT, PR SFLOAT (NaN = 0x07FF when invalid) |
 | | 0x2A60 PLX Features | `0x0000` |
-| `4f9a0001-7c1e-4b6d-9a2f-3e8c5d1b7a60` | `...0002` Beat/PAT (read, notify) | u32 r_peak_t_us, u32 rr_us, u32 pat_foot_us, u32 pat_peak_us, u8 flags |
-| | `...0003` Status (read, notify, 5 s) | u8 flags, u32 ecg_fifo_ovf, u32 ppg_fifo_ovf, u32 rb_ovf, u32 gaps, u16 i2c_err |
-| | `...0004` Raw (notify) | u8 n, then n × {u32 t_us, i32 ecg, i32 red, i32 ir} |
+| `4f9a0001-7c1e-4b6d-9a2f-3e8c5d1b7a60` | `...0002` Beat/PAT (read, notify) | u16 seq, u32 r_peak_t_us, u32 rr_us, u32 pat_foot_us, u32 pat_peak_us, u8 flags |
+| | `...0003` Status (read, notify, 5 s) | u16 seq, u8 flags, u32 ecg_fifo_ovf, u32 ppg_fifo_ovf, u32 rb_ovf, u32 gaps, u16 i2c_err |
+| | `...0004` Raw (notify) | u16 seq, u8 n, then n × {u32 t_us, i32 ecg, i32 red, i32 ir} |
+| | `...0005` Ping (write, write without response, notify) | Write u32 token; the echo notification is u32 token, u32 device t_us |
 
-All integers are little-endian.
+All integers are little-endian. `seq` is a per-characteristic counter that advances once per notification actually sent and wraps at 65535; a gap seen by the client is a packet lost between the firmware's `notify()` and the client (Bluetooth stack buffers on either side, the host OS, or a disconnect). Drops in the firmware's own queues happen before numbering and are not included. The ping echo is sent from the NimBLE host task on core 0 and its `t_us` is on the same clock as every sample timestamp, so a client can estimate both the round-trip time and the device-to-client clock offset. The web app and firmware must come from the same version: older firmware sends packets without `seq` and has no ping characteristic.
 
 The raw characteristic is built in by default (`BLE_RAW_STREAM_ENABLE=1`; set it to 0 to remove it). Raw records are only produced while a client is subscribed. The ESP32 sets a preferred 247-byte MTU and asks for the 251-byte data length, but the BLE central must start the MTU exchange; until it does, the raw stream stays idle. The ESP32 is BLE 4.2, so the raw stream runs on the 1M PHY only (no 2M PHY); throughput is lower than on a BLE 5 part.
 

@@ -83,9 +83,9 @@ size_t ble_plx_features_encode(uint8_t *out)
   return BLE_PLX_FEATURES_LEN;
 }
 
-size_t ble_beat_encode(uint8_t *out, const beat_event_t *b)
+size_t ble_beat_encode(uint8_t *out, uint16_t seq, const beat_event_t *b)
 {
-  uint8_t *p = out;
+  uint8_t *p = put_u16(out, seq);
   p = put_u32(p, b->r_peak_t_us);
   p = put_u32(p, b->rr_us);
   p = put_u32(p, b->pat_foot_us);
@@ -94,9 +94,9 @@ size_t ble_beat_encode(uint8_t *out, const beat_event_t *b)
   return (size_t)(p - out);
 }
 
-size_t ble_status_encode(uint8_t *out, const telemetry_status_t *s)
+size_t ble_status_encode(uint8_t *out, uint16_t seq, const telemetry_status_t *s)
 {
-  uint8_t *p = out;
+  uint8_t *p = put_u16(out, seq);
   *p++ = s->flags;
   p = put_u32(p, s->ecg_fifo_overflows);
   p = put_u32(p, s->ppg_fifo_overflows);
@@ -108,16 +108,16 @@ size_t ble_status_encode(uint8_t *out, const telemetry_status_t *s)
 
 size_t ble_raw_records_per_packet(uint16_t att_payload)
 {
-  if (att_payload <= 1) {
+  if (att_payload <= BLE_RAW_HEADER_LEN) {
     return 0;
   }
-  const size_t n = (att_payload - 1u) / BLE_RAW_RECORD_LEN;
+  const size_t n = (att_payload - (size_t)BLE_RAW_HEADER_LEN) / BLE_RAW_RECORD_LEN;
   return n > 255 ? 255 : n;
 }
 
-size_t ble_raw_encode(uint8_t *out, const raw_record_t *records, uint8_t count)
+size_t ble_raw_encode(uint8_t *out, uint16_t seq, const raw_record_t *records, uint8_t count)
 {
-  uint8_t *p = out;
+  uint8_t *p = put_u16(out, seq);
   *p++ = count;
   for (uint8_t i = 0; i < count; i++) {
     p = put_u32(p, records[i].timestamp_us);
@@ -125,5 +125,22 @@ size_t ble_raw_encode(uint8_t *out, const raw_record_t *records, uint8_t count)
     p = put_u32(p, (uint32_t)records[i].red);
     p = put_u32(p, (uint32_t)records[i].ir);
   }
+  return (size_t)(p - out);
+}
+
+bool ble_ping_request_decode(const uint8_t *in, size_t len, uint32_t *token)
+{
+  if (in == NULL || len != BLE_PING_REQUEST_LEN) {
+    return false;
+  }
+  *token = (uint32_t)in[0] | ((uint32_t)in[1] << 8) | ((uint32_t)in[2] << 16) |
+           ((uint32_t)in[3] << 24);
+  return true;
+}
+
+size_t ble_ping_encode(uint8_t *out, uint32_t token, uint32_t t_us)
+{
+  uint8_t *p = put_u32(out, token);
+  p = put_u32(p, t_us);
   return (size_t)(p - out);
 }

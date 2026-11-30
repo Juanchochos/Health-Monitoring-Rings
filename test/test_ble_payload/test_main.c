@@ -66,32 +66,53 @@ static void test_beat_and_status(void)
 {
   uint8_t buf[32];
   beat_event_t b = {0x11223344u, 800000u, 160000u, 250000u, 0x3F};
-  TEST_ASSERT_EQUAL(BLE_BEAT_LEN, ble_beat_encode(buf, &b));
-  TEST_ASSERT_EQUAL_HEX8(0x44, buf[0]);
-  TEST_ASSERT_EQUAL_HEX8(0x11, buf[3]);
-  TEST_ASSERT_EQUAL_HEX8(0x00, buf[4]);   // 800000 = 0x000C3500
-  TEST_ASSERT_EQUAL_HEX8(0x35, buf[5]);
-  TEST_ASSERT_EQUAL_HEX8(0x3F, buf[16]);
+  TEST_ASSERT_EQUAL(BLE_BEAT_LEN, ble_beat_encode(buf, 0xA1B2, &b));
+  const uint8_t beat[] = {0xB2, 0xA1,                     // seq
+                          0x44, 0x33, 0x22, 0x11,         // r_peak_t_us
+                          0x00, 0x35, 0x0C, 0x00,         // rr_us 800000
+                          0x00, 0x71, 0x02, 0x00,         // pat_foot_us 160000
+                          0x90, 0xD0, 0x03, 0x00,         // pat_peak_us 250000
+                          0x3F};
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(beat, buf, BLE_BEAT_LEN);
 
   telemetry_status_t s = {0x03, 1, 2, 3, 4, 0x0506, 256.0f, 100.0f};
-  TEST_ASSERT_EQUAL(BLE_STATUS_LEN, ble_status_encode(buf, &s));
-  TEST_ASSERT_EQUAL_HEX8(0x03, buf[0]);
-  TEST_ASSERT_EQUAL_HEX8(0x01, buf[1]);
-  TEST_ASSERT_EQUAL_HEX8(0x04, buf[13]);
-  TEST_ASSERT_EQUAL_HEX8(0x06, buf[17]);
-  TEST_ASSERT_EQUAL_HEX8(0x05, buf[18]);
+  TEST_ASSERT_EQUAL(BLE_STATUS_LEN, ble_status_encode(buf, 0x0102, &s));
+  const uint8_t status[] = {0x02, 0x01, 0x03, 1, 0, 0, 0, 2, 0, 0, 0,
+                            3,    0,    0,    0, 4, 0, 0, 0, 0x06, 0x05};
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(status, buf, BLE_STATUS_LEN);
 }
 
 static void test_raw_packets(void)
 {
   TEST_ASSERT_EQUAL(1, ble_raw_records_per_packet(20));     // default MTU 23
   TEST_ASSERT_EQUAL(15, ble_raw_records_per_packet(244));   // MTU 247
+  TEST_ASSERT_EQUAL(11, ble_raw_records_per_packet(182));   // MTU 185 (macOS default)
+  TEST_ASSERT_EQUAL(0, ble_raw_records_per_packet(3));
   raw_record_t r[2] = {{1000u, -5, 100, 200}, {4906u, 7, 101, 201}};
-  uint8_t buf[1 + 2 * BLE_RAW_RECORD_LEN];
-  TEST_ASSERT_EQUAL(sizeof(buf), ble_raw_encode(buf, r, 2));
-  TEST_ASSERT_EQUAL_HEX8(2, buf[0]);
-  TEST_ASSERT_EQUAL_HEX8(0xFB, buf[5]);   // -5 little-endian
-  TEST_ASSERT_EQUAL_HEX8(0xFF, buf[8]);
+  uint8_t buf[BLE_RAW_HEADER_LEN + 2 * BLE_RAW_RECORD_LEN];
+  TEST_ASSERT_EQUAL(sizeof(buf), ble_raw_encode(buf, 0xFFFF, r, 2));
+  TEST_ASSERT_EQUAL_HEX8(0xFF, buf[0]);   // seq
+  TEST_ASSERT_EQUAL_HEX8(0xFF, buf[1]);
+  TEST_ASSERT_EQUAL_HEX8(2, buf[2]);      // count
+  TEST_ASSERT_EQUAL_HEX8(0xE8, buf[3]);   // timestamp 1000 little-endian
+  TEST_ASSERT_EQUAL_HEX8(0xFB, buf[7]);   // ecg -5 little-endian
+  TEST_ASSERT_EQUAL_HEX8(0xFF, buf[10]);
+}
+
+static void test_ping(void)
+{
+  const uint8_t req[] = {0x78, 0x56, 0x34, 0x12};
+  uint32_t token = 0;
+  TEST_ASSERT_TRUE(ble_ping_request_decode(req, sizeof(req), &token));
+  TEST_ASSERT_EQUAL_HEX32(0x12345678u, token);
+  TEST_ASSERT_FALSE(ble_ping_request_decode(req, 3, &token));
+  TEST_ASSERT_FALSE(ble_ping_request_decode(req, 5, &token));
+  TEST_ASSERT_FALSE(ble_ping_request_decode(NULL, 4, &token));
+
+  uint8_t buf[BLE_PING_LEN];
+  TEST_ASSERT_EQUAL(BLE_PING_LEN, ble_ping_encode(buf, 0x12345678u, 0xCAFEBABEu));
+  const uint8_t expect[] = {0x78, 0x56, 0x34, 0x12, 0xBE, 0xBA, 0xFE, 0xCA};
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(expect, buf, BLE_PING_LEN);
 }
 
 int main(void)
@@ -103,5 +124,6 @@ int main(void)
   RUN_TEST(test_plx_continuous);
   RUN_TEST(test_beat_and_status);
   RUN_TEST(test_raw_packets);
+  RUN_TEST(test_ping);
   return UNITY_END();
 }

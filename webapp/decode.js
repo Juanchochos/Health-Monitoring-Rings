@@ -19,9 +19,13 @@ const HRM_FLAG_CONTACT_SUPPORT = 0x04;
 const HRM_FLAG_ENERGY_PRESENT = 0x08;
 const HRM_FLAG_RR_PRESENT = 0x10;
 
-export const BEAT_LEN = 17;
-export const STATUS_LEN = 19;
+// Custom notifications start with a u16 sequence number (see SeqTracker in
+// link.js); the standard 0x2A37 / 0x2A5F characteristics have none.
+export const BEAT_LEN = 19;
+export const STATUS_LEN = 21;
+export const RAW_HEADER_LEN = 3;
 export const RAW_RECORD_LEN = 16;
+export const PING_LEN = 8;
 
 // IEEE 11073-20601 SFLOAT: 4-bit signed exponent, 12-bit signed mantissa.
 // NaN, NRes, +/-INFINITY and the reserved value all decode to NaN.
@@ -76,45 +80,53 @@ export function decodePlxContinuous(dv) {
   };
 }
 
+function requireLength(dv, len, what) {
+  if (dv.byteLength < len) {
+    throw new RangeError(
+      `${what} payload is ${dv.byteLength} bytes, expected ${len} (firmware older than this web app?)`,
+    );
+  }
+}
+
 // Custom beat/PAT characteristic (...0002). Device times in microseconds.
 export function decodeBeat(dv) {
-  if (dv.byteLength < BEAT_LEN) {
-    throw new RangeError(`beat payload is ${dv.byteLength} bytes, expected ${BEAT_LEN}`);
-  }
+  requireLength(dv, BEAT_LEN, 'beat');
   return {
-    rPeakUs: dv.getUint32(0, true),
-    rrUs: dv.getUint32(4, true),
-    patFootUs: dv.getUint32(8, true),
-    patPeakUs: dv.getUint32(12, true),
-    flags: dv.getUint8(16),
+    seq: dv.getUint16(0, true),
+    rPeakUs: dv.getUint32(2, true),
+    rrUs: dv.getUint32(6, true),
+    patFootUs: dv.getUint32(10, true),
+    patPeakUs: dv.getUint32(14, true),
+    flags: dv.getUint8(18),
   };
 }
 
 // Custom status characteristic (...0003).
 export function decodeStatus(dv) {
-  if (dv.byteLength < STATUS_LEN) {
-    throw new RangeError(`status payload is ${dv.byteLength} bytes, expected ${STATUS_LEN}`);
-  }
+  requireLength(dv, STATUS_LEN, 'status');
   return {
-    flags: dv.getUint8(0),
-    ecgFifoOverflows: dv.getUint32(1, true),
-    ppgFifoOverflows: dv.getUint32(5, true),
-    rbOverflows: dv.getUint32(9, true),
-    gaps: dv.getUint32(13, true),
-    i2cErrors: dv.getUint16(17, true),
+    seq: dv.getUint16(0, true),
+    flags: dv.getUint8(2),
+    ecgFifoOverflows: dv.getUint32(3, true),
+    ppgFifoOverflows: dv.getUint32(7, true),
+    rbOverflows: dv.getUint32(11, true),
+    gaps: dv.getUint32(15, true),
+    i2cErrors: dv.getUint16(19, true),
   };
 }
 
-// Custom raw characteristic (...0004): count, then count x
+// Custom raw characteristic (...0004): seq, count, then count x
 // {u32 timestamp_us, i32 ecg, i32 red, i32 ir}. PPG values are the most recent
 // PPG sample held alongside each ECG sample.
 export function decodeRaw(dv) {
-  const count = dv.getUint8(0);
-  const available = Math.floor((dv.byteLength - 1) / RAW_RECORD_LEN);
+  requireLength(dv, RAW_HEADER_LEN, 'raw');
+  const seq = dv.getUint16(0, true);
+  const count = dv.getUint8(2);
+  const available = Math.floor((dv.byteLength - RAW_HEADER_LEN) / RAW_RECORD_LEN);
   const n = Math.min(count, available);
   const records = new Array(n);
   for (let i = 0; i < n; i++) {
-    const off = 1 + i * RAW_RECORD_LEN;
+    const off = RAW_HEADER_LEN + i * RAW_RECORD_LEN;
     records[i] = {
       tUs: dv.getUint32(off, true),
       ecg: dv.getInt32(off + 4, true),
@@ -122,7 +134,20 @@ export function decodeRaw(dv) {
       ir: dv.getInt32(off + 12, true),
     };
   }
-  return records;
+  return { seq, records };
+}
+
+// Custom ping characteristic (...0005). The request is a u32 token; the echo
+// carries the token and the device clock at the moment it answered.
+export function encodePingRequest(token) {
+  const out = new Uint8Array(4);
+  new DataView(out.buffer).setUint32(0, token >>> 0, true);
+  return out;
+}
+
+export function decodePing(dv) {
+  requireLength(dv, PING_LEN, 'ping');
+  return { token: dv.getUint32(0, true), deviceUs: dv.getUint32(4, true) };
 }
 
 // Extends the device's 32-bit microsecond clock (wraps every ~71.6 min) to a

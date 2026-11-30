@@ -34,21 +34,38 @@ size_t ble_plx_continuous_encode(uint8_t *out, const vitals_t *v);
 #define BLE_PLX_FEATURES_LEN 2
 size_t ble_plx_features_encode(uint8_t *out);
 
-// Custom beat/PAT characteristic: r_peak_t_us, rr_us, pat_foot_us,
-// pat_peak_us (uint32 LE each) and flags (uint8).
-#define BLE_BEAT_LEN 17
-size_t ble_beat_encode(uint8_t *out, const beat_event_t *b);
+// Every custom notification starts with a u16 LE sequence number, one counter
+// per characteristic, incremented for each notification actually sent. The
+// receiver counts gaps as packets lost between the sender and itself (BLE
+// stack buffers, the OS Bluetooth stack, disconnects); queue drops inside
+// the firmware happen before numbering and are not included.
+#define BLE_SEQ_LEN 2
 
-// Custom status characteristic: flags (u8), ecg_fifo_ovf, ppg_fifo_ovf,
-// rb_ovf, gaps (u32 LE each), i2c_errors (u16 LE).
-#define BLE_STATUS_LEN 19
-size_t ble_status_encode(uint8_t *out, const telemetry_status_t *s);
+// Custom beat/PAT characteristic: seq (u16), r_peak_t_us, rr_us,
+// pat_foot_us, pat_peak_us (u32 LE each) and flags (u8).
+#define BLE_BEAT_LEN 19
+size_t ble_beat_encode(uint8_t *out, uint16_t seq, const beat_event_t *b);
 
-// Custom raw characteristic: count (u8) then `count` records of
+// Custom status characteristic: seq (u16), flags (u8), ecg_fifo_ovf,
+// ppg_fifo_ovf, rb_ovf, gaps (u32 LE each), i2c_errors (u16 LE).
+#define BLE_STATUS_LEN 21
+size_t ble_status_encode(uint8_t *out, uint16_t seq, const telemetry_status_t *s);
+
+// Custom raw characteristic: seq (u16), count (u8), then `count` records of
 // timestamp_us, ecg, red, ir (32-bit LE each).
+#define BLE_RAW_HEADER_LEN 3
 #define BLE_RAW_RECORD_LEN 16
 size_t ble_raw_records_per_packet(uint16_t att_payload);
-size_t ble_raw_encode(uint8_t *out, const raw_record_t *records, uint8_t count);
+size_t ble_raw_encode(uint8_t *out, uint16_t seq, const raw_record_t *records, uint8_t count);
+
+// Custom ping characteristic: the client writes a u32 token; the device
+// notifies back token (u32) and its timestamp_us (u32) at the moment of the
+// echo, on the same clock as every other timestamp. The client derives the
+// round-trip time and the device-to-client clock offset from it.
+#define BLE_PING_REQUEST_LEN 4
+#define BLE_PING_LEN 8
+bool ble_ping_request_decode(const uint8_t *in, size_t len, uint32_t *token);
+size_t ble_ping_encode(uint8_t *out, uint32_t token, uint32_t t_us);
 
 #ifdef __cplusplus
 }

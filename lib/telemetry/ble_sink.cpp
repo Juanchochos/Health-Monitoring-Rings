@@ -5,6 +5,7 @@
 
 #include "app_config.h"
 #include "board_config.h"
+#include "hal_timestamp.h"
 
 // Keep Bluetooth off the application core. The controller core comes from the
 // prebuilt Arduino sdkconfig, the host task core from NimBLE's nimconfig.h,
@@ -25,6 +26,7 @@ const char *const kUuidService = "4f9a0001-7c1e-4b6d-9a2f-3e8c5d1b7a60";
 const char *const kUuidBeat = "4f9a0002-7c1e-4b6d-9a2f-3e8c5d1b7a60";
 const char *const kUuidStatus = "4f9a0003-7c1e-4b6d-9a2f-3e8c5d1b7a60";
 const char *const kUuidRaw = "4f9a0004-7c1e-4b6d-9a2f-3e8c5d1b7a60";
+const char *const kUuidPing = "4f9a0005-7c1e-4b6d-9a2f-3e8c5d1b7a60";
 
 constexpr uint16_t kUuidHrs = 0x180D;
 constexpr uint16_t kUuidHrm = 0x2A37;
@@ -44,6 +46,7 @@ NimBLECharacteristic *g_plx_cont = nullptr;
 NimBLECharacteristic *g_beat = nullptr;
 NimBLECharacteristic *g_status = nullptr;
 NimBLECharacteristic *g_raw = nullptr;
+NimBLECharacteristic *g_ping = nullptr;
 
 volatile uint16_t g_conn_hdl = BLE_HS_CONN_HANDLE_NONE;
 bool g_raw_enabled = false;
@@ -66,6 +69,26 @@ class ServerCallbacks : public NimBLEServerCallbacks {
 };
 
 ServerCallbacks g_server_callbacks;
+
+// Echoes each ping token with the device time. Runs in the NimBLE host task
+// (BLE_CORE), so answering never waits on the acquisition or DSP tasks.
+// NimBLE calls both onWrite overloads; only this one is overridden.
+class PingCallbacks : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic *c, ble_gap_conn_desc *desc) override
+  {
+    const uint32_t t_us = hal_timestamp_now_us();
+    const NimBLEAttValue v = c->getValue();
+    uint32_t token;
+    if (!ble_ping_request_decode(v.data(), v.size(), &token)) {
+      return;
+    }
+    uint8_t buf[BLE_PING_LEN];
+    ble_ping_encode(buf, token, t_us);
+    c->notify(buf, sizeof(buf));
+  }
+};
+
+PingCallbacks g_ping_callbacks;
 
 bool connected() { return g_conn_hdl != BLE_HS_CONN_HANDLE_NONE; }
 
@@ -113,6 +136,10 @@ bool BleSink::begin()
   if (raw_enabled_) {
     g_raw = cardio->createCharacteristic(kUuidRaw, NIMBLE_PROPERTY::NOTIFY, kRawMtu - 3);
   }
+  g_ping = cardio->createCharacteristic(
+      kUuidPing, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::NOTIFY,
+      BLE_PING_LEN);
+  g_ping->setCallbacks(&g_ping_callbacks);
 
   hrs->start();
   plx->start();
@@ -161,14 +188,17 @@ void BleSink::publish_vitals(const vitals_t &v)
 
 void BleSink::publish_beat(const beat_event_t &b)
 {
+  // The sequence number advances only for notifications actually sent, so
+  // the client sees a gap exactly when a sent notification never arrived.
+  const bool send = connected() && subscribed(g_beat);
   uint8_t buf[BLE_BEAT_LEN];
-  ble_beat_encode(buf, &b);
+  ble_beat_encode(buf, send ? seq_beat_++ : seq_beat_, &b);
   g_beat->setValue(buf, sizeof(buf));
+  if (send) {
+    g_beat->notify();
+  }
   if (!connected()) {
     return;
-  }
-  if (subscribed(g_beat)) {
-    g_beat->notify();
   }
   if (b.flags & VITALS_FLAG_HR_VALID) {
     const float hr = (last_vitals_.flags & VITALS_FLAG_HR_VALID)
@@ -180,10 +210,11 @@ void BleSink::publish_beat(const beat_event_t &b)
 
 void BleSink::publish_status(const telemetry_status_t &s)
 {
+  const bool send = connected() && subscribed(g_status);
   uint8_t buf[BLE_STATUS_LEN];
-  ble_status_encode(buf, &s);
+  ble_status_encode(buf, send ? seq_status_++ : seq_status_, &s);
   g_status->setValue(buf, sizeof(buf));
-  if (connected() && subscribed(g_status)) {
+  if (send) {
     g_status->notify();
   }
 }
@@ -213,8 +244,10 @@ void BleSink::publish_raw(const raw_record_t &r)
   }
   raw_pending_[raw_count_++] = r;
   if (raw_count_ >= per_packet || raw_count_ >= kRawMaxRecords) {
-    uint8_t buf[1 + kRawMaxRecords * BLE_RAW_RECORD_LEN];
-    const size_t len = ble_raw_encode(buf, raw_pending_, raw_count_);
+    static_assert(BLE_RAW_HEADER_LEN + kRawMaxRecords * BLE_RAW_RECORD_LEN <= kRawMtu - 3,
+                  "a full raw packet must fit the requested MTU");
+    uint8_t buf[BLE_RAW_HEADER_LEN + kRawMaxRecords * BLE_RAW_RECORD_LEN];
+    const size_t len = ble_raw_encode(buf, seq_raw_++, raw_pending_, raw_count_);
     notify(g_raw, buf, len);
     raw_count_ = 0;
   }
