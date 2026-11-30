@@ -3,6 +3,7 @@
 #include <unity.h>
 
 #include "ble_sink.h"
+#include "board_config.h"
 
 namespace {
 
@@ -22,6 +23,17 @@ static void test_begin_starts_advertising(void)
 {
   TEST_ASSERT_TRUE(g_sink.begin());
   TEST_ASSERT_TRUE(NimBLEDevice::getAdvertising()->isAdvertising());
+}
+
+// Runs after begin(): the NimBLE host task exists once the stack is up.
+static void test_bluetooth_is_on_its_own_core(void)
+{
+  TaskHandle_t host = xTaskGetHandle("nimble_host");
+  TEST_ASSERT_NOT_NULL(host);
+  TEST_ASSERT_EQUAL(BLE_CORE, xTaskGetAffinity(host));
+  // setup() runs in Arduino's loop task, which is the Phase 4 telemetry task.
+  TEST_ASSERT_EQUAL(APP_CORE, xTaskGetAffinity(xTaskGetCurrentTaskHandle()));
+  TEST_ASSERT_NOT_EQUAL(BLE_CORE, APP_CORE);
 }
 
 static void test_standard_services_exist(void)
@@ -75,6 +87,7 @@ void setup()
   delay(2000);
   UNITY_BEGIN();
   RUN_TEST(test_begin_starts_advertising);
+  RUN_TEST(test_bluetooth_is_on_its_own_core);
   RUN_TEST(test_standard_services_exist);
   RUN_TEST(test_body_sensor_location_is_finger);
   RUN_TEST(test_custom_service_exists);

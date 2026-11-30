@@ -1,4 +1,4 @@
--We will need an external 32.768kHz clock connected to the MAX30003's FCLK pin to run
+- The MAX30003 needs a 32.768 kHz clock on FCLK; the MAX30003WING supplies it from its own crystal (see README "Wiring")
 - Structure of the code
     - Wiring
     - Settings
@@ -13,9 +13,9 @@
     - It is what will compile everything to send it to the board
     - The code is made with an Arduino framework to borrow arduino functions to make the code   
     easier to build
-    - PlatformIO also helps make the code readable by the specific ARM architecture
+    - PlatformIO also helps make the code readable by the ESP32's Xtensa architecture
 
-- Check all the pinouts for the Feather in baord_config.h and see how they match the 
+- Check all the pinouts for the NodeMCU-32S in board_config.h and see how they match the
     datasheet
 
 

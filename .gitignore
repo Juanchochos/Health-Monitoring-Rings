@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 recordings/
 .venv/
+compile_commands.json
+.cache/

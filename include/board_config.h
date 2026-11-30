@@ -42,9 +42,13 @@
 #define I2C_MAX_CHUNK_BYTES     96
 
 // ---- Tasks ---------------------------------------------------------------
-// Bluetooth runs on core 0. The edge ISRs and the acquisition/DSP tasks run on
-// core 1 so radio work never delays an interrupt timestamp. Arduino loop()
-// runs on core 1 at priority 1.
+// Bluetooth (controller + NimBLE host task) runs alone on BLE_CORE. The edge
+// ISRs, the acquisition/DSP tasks and Arduino loop() (the telemetry task,
+// priority 1) run on APP_CORE, so radio work never delays an interrupt
+// timestamp. BLE_CORE is not a setting: it must match where the prebuilt
+// controller (sdkconfig) and NimBLE (nimconfig.h) pin their tasks, and
+// ble_sink.cpp fails the build if it does not.
+#define BLE_CORE                0
 #define APP_CORE                1
 #define TASK_PRIO_ACQ           5
 #define TASK_PRIO_DSP           3

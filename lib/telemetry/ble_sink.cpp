@@ -4,6 +4,18 @@
 #include <math.h>
 
 #include "app_config.h"
+#include "board_config.h"
+
+// Keep Bluetooth off the application core. The controller core comes from the
+// prebuilt Arduino sdkconfig, the host task core from NimBLE's nimconfig.h,
+// and the loop (telemetry) task core from the Arduino core.
+static_assert(BLE_CORE != APP_CORE, "Bluetooth must not share the application core");
+static_assert(CONFIG_BTDM_CTRL_PINNED_TO_CORE == BLE_CORE,
+              "BT controller task is not on BLE_CORE");
+static_assert(CONFIG_BT_NIMBLE_PINNED_TO_CORE == BLE_CORE,
+              "NimBLE host task is not on BLE_CORE");
+static_assert(CONFIG_ARDUINO_RUNNING_CORE == APP_CORE,
+              "Arduino loop() (telemetry task) is not on APP_CORE");
 
 namespace {
 
