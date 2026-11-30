@@ -33,6 +33,7 @@ void pan_tompkins_init(pan_tompkins_t *pt, const pan_tompkins_config_t *cfg)
   pt->refractory = seconds_to_samples(cfg->fs, 0.200f);
   pt->twave_window = seconds_to_samples(cfg->fs, 0.360f);
   pt->margin = seconds_to_samples(cfg->fs, 0.050f);
+  pt->no_qrs_timeout = seconds_to_samples(cfg->fs, PT_NO_QRS_S);
 
   pan_tompkins_reset(pt);
 }
@@ -61,6 +62,23 @@ void pan_tompkins_reset(pan_tompkins_t *pt)
   pt->polarity_sum = 0;
   pt->polarity_votes = 0;
   pt->learn_start = pt->n;
+}
+
+// Restart threshold learning from the next sample, keeping the filters,
+// the MWI history and the learned polarity.
+static void relearn(pan_tompkins_t *pt)
+{
+  pt->learning = true;
+  pt->learn_start = pt->n + 1;
+  pt->learn_max = 0.0f;
+  pt->learn_sum = 0.0;
+  pt->spki = 0.0f;
+  pt->npki = 0.0f;
+  pt->have_qrs = false;
+  pt->rr_count = 0;
+  pt->rr_pos = 0;
+  pt->rr_avg = 0.0f;
+  pt->cand_valid = false;
 }
 
 static float score(const pan_tompkins_t *pt, float x)
@@ -256,6 +274,16 @@ bool pan_tompkins_process(pan_tompkins_t *pt, float x, uint32_t t_us, pt_beat_t 
     pt->spki = 0.25f * pt->cand_value + 0.75f * pt->spki;
     accept(pt, pt->cand_idx, pt->cand_slope, pt->cand_beat, true, beat);
     detected = true;
+  }
+
+  if (!detected && !pt->learning) {
+    // Learning ends at learn_start + learning_samples - 1 (possibly this very
+    // sample), so `since` is never negative.
+    const uint32_t since = pt->have_qrs ? n - pt->last_qrs_idx
+                                        : n - (pt->learn_start + pt->learning_samples - 1);
+    if (since > pt->no_qrs_timeout) {
+      relearn(pt);
+    }
   }
 
   pt->n = n + 1;

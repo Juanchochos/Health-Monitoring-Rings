@@ -323,6 +323,91 @@ static void test_finger_removal_clears_ppg_vitals(void)
   TEST_ASSERT_TRUE(r.v_end.flags & VITALS_FLAG_HR_VALID);
 }
 
+// ------------------------------------------ HR must never freeze ----
+// ECG-only runs with electrode contact reported throughout, so only the
+// detector and the rate tracker decide whether HR stays valid.
+
+typedef struct {
+  double artifact_mv;   // 6 Hz motion-artifact burst at 20.0-20.4 s (0 = none)
+  double flat_from_s;   // ECG replaced by a flat line in [flat_from_s, flat_to_s)
+  double flat_to_s;
+} ecg_only_opts_t;
+
+// Beats every rr1 until switch_s, then every rr2.
+static int two_rates(double *r, int max, double rr1, double switch_s, double rr2, double end_s)
+{
+  int n = 0;
+  for (double t = 1.2; t < switch_s && n < max; t += rr1) r[n++] = t;
+  for (double t = r[n - 1] + rr2; t < end_s && n < max; t += rr2) r[n++] = t;
+  return n;
+}
+
+// Fills out[k] with the vitals at check_s[k] (ascending).
+static void run_ecg_only(const double *r, int n, double duration_s, ecg_only_opts_t o,
+                         const double *check_s, vitals_t *out, int n_check)
+{
+  static dsp_pipeline_t d;
+  const dsp_config_t cfg = app_dsp_config();
+  dsp_pipeline_init(&d, &cfg);
+  const synth_ecg_noise_t nz = {0.3, 0.2, 0.02, 2621.0, 1.0};  // ECG_GAIN_VV = 20
+  synth_rng_t rng = {77u};
+  int k = 0;
+  for (int i = 0;; i++) {
+    const double t = 1.0 + i / (double)ECG_SAMPLE_RATE_HZ;
+    if (t > 1.0 + duration_s) break;
+    int32_t counts = synth_ecg_counts(t, r, n, &nz, &rng);
+    if (t >= 20.0 && t < 20.4) {
+      counts += (int32_t)lround(o.artifact_mv * nz.counts_per_mv * sin(2.0 * M_PI * 6.0 * (t - 20.0)));
+    }
+    if (t >= o.flat_from_s && t < o.flat_to_s) {
+      counts = 0;
+    }
+    sample_t s = {(uint32_t)llround(t * 1e6), counts};
+    dsp_pipeline_push_ecg(&d, &s);
+    beat_event_t e;
+    while (dsp_pipeline_pop_beat(&d, &e)) {
+    }
+    while (k < n_check && t >= check_s[k]) {
+      dsp_pipeline_get_vitals(&d, &out[k++]);
+    }
+  }
+}
+
+// A large artifact (a bump of the ring) used to lift the detector's signal
+// level so far that real beats never crossed the threshold again, leaving HR
+// frozen at its pre-artifact value and still flagged valid.
+static void test_hr_recovers_after_motion_artifact(void)
+{
+  static double r[256];
+  const int n = two_rates(r, 256, 1.0, 20.0, 60.0 / 90.0, 62.0);
+  const double check[] = {19.5, 60.5};
+  vitals_t v[2];
+  run_ecg_only(r, n, 60.0, (ecg_only_opts_t){10.0, -1.0, -1.0}, check, v, 2);
+
+  TEST_ASSERT_TRUE(v[0].flags & VITALS_FLAG_HR_VALID);
+  TEST_ASSERT_FLOAT_WITHIN(2.0f, 60.0f, v[0].hr_bpm);
+  TEST_ASSERT_TRUE(v[1].flags & VITALS_FLAG_HR_VALID);
+  TEST_ASSERT_FLOAT_WITHIN(2.0f, 90.0f, v[1].hr_bpm);
+}
+
+// When beats stop (signal lost while contact is still reported) HR must go
+// invalid instead of repeating the last median, and when beats return the
+// reported rate must be the new one, not a blend with the old history.
+static void test_hr_expires_when_beats_stop(void)
+{
+  static double r[256];
+  const int n = two_rates(r, 256, 60.0 / 70.0, 20.0, 60.0 / 90.0, 62.0);
+  const double check[] = {19.5, 30.0, 60.5};
+  vitals_t v[3];
+  run_ecg_only(r, n, 60.0, (ecg_only_opts_t){0.0, 20.0, 35.0}, check, v, 3);
+
+  TEST_ASSERT_TRUE(v[0].flags & VITALS_FLAG_HR_VALID);
+  TEST_ASSERT_FLOAT_WITHIN(2.0f, 70.0f, v[0].hr_bpm);
+  TEST_ASSERT_FALSE(v[1].flags & VITALS_FLAG_HR_VALID);
+  TEST_ASSERT_TRUE(v[2].flags & VITALS_FLAG_HR_VALID);
+  TEST_ASSERT_FLOAT_WITHIN(2.0f, 90.0f, v[2].hr_bpm);
+}
+
 int main(void)
 {
   UNITY_BEGIN();
@@ -333,5 +418,7 @@ int main(void)
   RUN_TEST(test_pipeline_pat_hr_pr_spo2);
   RUN_TEST(test_contact_loss_clears_ecg_vitals);
   RUN_TEST(test_finger_removal_clears_ppg_vitals);
+  RUN_TEST(test_hr_recovers_after_motion_artifact);
+  RUN_TEST(test_hr_expires_when_beats_stop);
   return UNITY_END();
 }

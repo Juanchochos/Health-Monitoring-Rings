@@ -15,6 +15,9 @@ extern "C" {
 // 150 ms moving-window integration (MWI). MWI humps are classified with the
 // adaptive SPKI/NPKI thresholds, a 200 ms refractory period, slope-based
 // T-wave rejection inside 360 ms, and searchback at 1.66x the mean RR.
+// If no QRS is accepted for PT_NO_QRS_S, the thresholds are relearned (the
+// learned polarity is kept): one large artifact can otherwise lift SPKI so
+// far above real beats that neither detection nor searchback recovers.
 //
 // Each detection is then refined on the conditioned ECG that was fed in: the
 // largest sample (by learned polarity) inside the delay-compensated MWI window
@@ -24,6 +27,8 @@ extern "C" {
 #define PT_MWI_MAX 64
 #define PT_HISTORY 256
 #define PT_RR_COUNT 8
+// Longer than searchback at 30 bpm (1.66 x 2 s) so a slow rhythm is not relearned.
+#define PT_NO_QRS_S 3.5f
 
 typedef struct {
   float fs;
@@ -78,6 +83,7 @@ typedef struct {
   uint32_t refractory;
   uint32_t twave_window;
   uint32_t margin;
+  uint32_t no_qrs_timeout;    // samples without a QRS before relearning
 
   bool cand_valid;
   float cand_value;

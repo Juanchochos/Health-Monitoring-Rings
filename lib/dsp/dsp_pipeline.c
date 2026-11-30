@@ -5,6 +5,11 @@
 #define RATE_MIN_INTERVAL_US 300000UL    // 200 bpm
 #define RATE_MAX_INTERVAL_US 2000000UL   // 30 bpm
 #define SPO2_PAIR_WINDOW_US 150000UL
+// HR and PR stop being valid this long after their last beat, so a lost
+// signal shows as "no value" instead of the last median repeated forever.
+// PPG beats are finalized about one beat late, hence the longer PR limit.
+#define HR_STALE_US 4000000UL
+#define PR_STALE_US 5000000UL
 
 void dsp_pipeline_init(dsp_pipeline_t *d, const dsp_config_t *cfg)
 {
@@ -42,6 +47,21 @@ void dsp_pipeline_init(dsp_pipeline_t *d, const dsp_config_t *cfg)
   d->ecg_contact = true;
 }
 
+static bool rate_current(const rate_tracker_t *rt, uint32_t now, uint32_t stale_us)
+{
+  return rt->have_last && (int32_t)(now - rt->last_t_us) <= (int32_t)stale_us;
+}
+
+// After a gap longer than stale_us the old intervals describe a rhythm that
+// may no longer exist, so the rate restarts from the new beats only.
+static void rate_add(rate_tracker_t *rt, uint32_t t_us, uint32_t stale_us)
+{
+  if (rt->have_last && (int32_t)(t_us - rt->last_t_us) > (int32_t)stale_us) {
+    rate_tracker_reset(rt);
+  }
+  rate_tracker_add(rt, t_us);
+}
+
 static uint32_t latest_time(const dsp_pipeline_t *d)
 {
   return (int32_t)(d->last_ecg_t_us - d->last_ppg_t_us) >= 0 ? d->last_ecg_t_us
@@ -64,8 +84,12 @@ static uint8_t current_flags(const dsp_pipeline_t *d, uint32_t now)
 
   if (d->ecg_contact) flags |= VITALS_FLAG_ECG_CONTACT;
   if (d->finger) flags |= VITALS_FLAG_PPG_FINGER;
-  if (ecg_ready && rate_tracker_bpm(&d->hr, &unused)) flags |= VITALS_FLAG_HR_VALID;
-  if (ppg_ready && rate_tracker_bpm(&d->pr, &unused)) flags |= VITALS_FLAG_PR_VALID;
+  if (ecg_ready && rate_current(&d->hr, now, HR_STALE_US) && rate_tracker_bpm(&d->hr, &unused)) {
+    flags |= VITALS_FLAG_HR_VALID;
+  }
+  if (ppg_ready && rate_current(&d->pr, now, PR_STALE_US) && rate_tracker_bpm(&d->pr, &unused)) {
+    flags |= VITALS_FLAG_PR_VALID;
+  }
   if (ppg_ready && spo2_get(&d->spo2, NULL, NULL)) flags |= VITALS_FLAG_SPO2_VALID;
   if (ecg_ready && ppg_ready && d->have_pat &&
       (uint32_t)(now - d->last_pat_t_us) < DSP_PAT_STALE_US) {
@@ -140,7 +164,7 @@ void dsp_pipeline_push_ecg(dsp_pipeline_t *d, const sample_t *ecg)
     return;
   }
 
-  rate_tracker_add(&d->hr, beat.t_us);
+  rate_add(&d->hr, beat.t_us, HR_STALE_US);
   if (d->ecg_beats_since_contact < UINT16_MAX) {
     d->ecg_beats_since_contact++;
   }
@@ -178,7 +202,7 @@ static void update_finger(dsp_pipeline_t *d, uint32_t t_us)
 static void handle_ir_beat(dsp_pipeline_t *d, const ppg_beat_t *ir)
 {
   spo2_add_ir(&d->spo2, ir);
-  rate_tracker_add(&d->pr, ir->t_peak_us);
+  rate_add(&d->pr, ir->t_peak_us, PR_STALE_US);
   if (d->ppg_beats_since_finger < UINT16_MAX) {
     d->ppg_beats_since_finger++;
   }

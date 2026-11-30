@@ -211,6 +211,72 @@ static void test_reset_relearns(void)
   TEST_ASSERT_TRUE(after >= 9);
 }
 
+// A 10 mV motion artifact used to lift SPKI so far that the following beats
+// never crossed the threshold again (no detections for the rest of the run).
+static void test_recovers_after_large_artifact(void)
+{
+  static double r[MAX_BEATS];
+  int n = 0;
+  for (double t = 1.2; t < 20.0; t += 1.0) r[n++] = t;
+  for (double t = r[n - 1] + 60.0 / 90.0; t < 46.0; t += 60.0 / 90.0) r[n++] = t;
+
+  ecg_filter_t f = make_filter();
+  pan_tompkins_t pt;
+  pan_tompkins_config_t cfg = {(float)FS, ecg_filter_delay_samples(&f), 2.0f};
+  pan_tompkins_init(&pt, &cfg);
+
+  static double det[MAX_BEATS];
+  int n_det = 0;
+  synth_rng_t nrng = {88u};
+  for (int i = 0; i < (int)(45.0 * FS); i++) {
+    const double t = 1.0 + i / FS;
+    double counts = synth_ecg_counts(t, r, n, &kTypical, &nrng);
+    if (t >= 20.0 && t < 20.4) {
+      counts += 10.0 * kTypical.counts_per_mv * sin(2.0 * M_PI * 6.0 * (t - 20.0));
+    }
+    pt_beat_t beat;
+    if (pan_tompkins_process(&pt, ecg_filter_process(&f, (float)counts), (uint32_t)llround(t * 1e6),
+                             &beat) &&
+        n_det < MAX_BEATS) {
+      det[n_det++] = beat.t_us / 1e6;
+    }
+  }
+
+  // Score the beats from 30 s on: the detector must be fully back by then.
+  const double offset = synth_ecg_r_offset();
+  int tp = 0, fn = 0;
+  for (int i = 0; i < n; i++) {
+    const double truth = r[i] + offset;
+    if (truth < 30.0 || truth > 45.5) continue;
+    int found = 0;
+    for (int j = 0; j < n_det; j++) {
+      found |= fabs(det[j] - truth) <= MATCH_WINDOW_S;
+    }
+    found ? tp++ : fn++;
+  }
+  int fp = 0;
+  for (int j = 0; j < n_det; j++) {
+    if (det[j] < 30.0 || det[j] > 45.5) continue;
+    int matched = 0;
+    for (int i = 0; i < n; i++) {
+      matched |= fabs(det[j] - (r[i] + offset)) <= MATCH_WINDOW_S;
+    }
+    fp += !matched;
+  }
+  char msg[120];
+  snprintf(msg, sizeof(msg), "after artifact: TP=%d FN=%d FP=%d", tp, fn, fp);
+  TEST_MESSAGE(msg);
+  TEST_ASSERT_TRUE(tp >= 20);
+  TEST_ASSERT_EQUAL_INT(0, fn);
+  TEST_ASSERT_EQUAL_INT(0, fp);
+}
+
+// The no-QRS relearn must not fire on a slow but regular rhythm.
+static void test_slow_rhythm_32_bpm(void)
+{
+  assert_performance(evaluate(60.0 / 32.0, 60.0 / 32.0, 0.03, 120.0, kTypical, 99u, "32 bpm"));
+}
+
 int main(void)
 {
   UNITY_BEGIN();
@@ -220,5 +286,7 @@ int main(void)
   RUN_TEST(test_heavy_noise);
   RUN_TEST(test_low_amplitude);
   RUN_TEST(test_reset_relearns);
+  RUN_TEST(test_recovers_after_large_artifact);
+  RUN_TEST(test_slow_rhythm_32_bpm);
   return UNITY_END();
 }
