@@ -2,6 +2,10 @@
 // microseconds (already unwrapped), so beat markers line up with samples.
 
 const CAPACITY = 4096; // samples kept per chart (16 s at 256 Hz)
+// The trace is broken where consecutive samples are further apart than this,
+// so a lost packet (15 samples, ~58 ms) shows as a gap instead of a straight
+// line drawn across it. Records arrive every 3.9 ms (256 Hz).
+const GAP_US = 12000;
 
 export class StripChart {
   constructor(canvas, { windowS = 5, traceVar = '--trace', emptyText = 'Waiting for data' } = {}) {
@@ -147,19 +151,19 @@ export class StripChart {
     ctx.lineWidth = 1.5 * dpr;
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    let started = false;
+    let prevT = null;
     for (let k = first; k < this.count; k++) {
       const i = (oldest + k) % CAPACITY;
       const t = this.t[i];
       if (t > nowUs) break;
       const x = xOf(t);
       const y = yOf(this.y[i]);
-      if (started) {
+      if (prevT !== null && t - prevT <= GAP_US) {
         ctx.lineTo(x, y);
       } else {
         ctx.moveTo(x, y);
-        started = true;
       }
+      prevT = t;
     }
     ctx.stroke();
   }

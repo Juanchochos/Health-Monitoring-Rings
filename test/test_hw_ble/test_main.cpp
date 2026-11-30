@@ -63,6 +63,10 @@ static void test_custom_service_exists(void)
   TEST_ASSERT_NOT_NULL(cardio);
   TEST_ASSERT_NOT_NULL(cardio->getCharacteristic(NimBLEUUID("4f9a0002-7c1e-4b6d-9a2f-3e8c5d1b7a60")));
   TEST_ASSERT_NOT_NULL(cardio->getCharacteristic(NimBLEUUID("4f9a0003-7c1e-4b6d-9a2f-3e8c5d1b7a60")));
+  NimBLECharacteristic *ping = cardio->getCharacteristic(NimBLEUUID("4f9a0005-7c1e-4b6d-9a2f-3e8c5d1b7a60"));
+  TEST_ASSERT_NOT_NULL(ping);
+  TEST_ASSERT_TRUE(ping->getProperties() & NIMBLE_PROPERTY::WRITE_NR);
+  TEST_ASSERT_TRUE(ping->getProperties() & NIMBLE_PROPERTY::NOTIFY);
 }
 
 static void test_publish_without_central_is_safe_and_updates_beat(void)

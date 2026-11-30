@@ -14,8 +14,11 @@ import {
   decodeRaw,
   decodeSfloat,
   decodeStatus,
+  decodePing,
+  encodePingRequest,
 } from './decode.js';
 import { BaselineRemover, GapAwareFilter, PpgDisplayFilter } from './filters.js';
+import { ClockSync, PingTracker, RecentMedian, SeqTracker } from './link.js';
 import { Playhead } from './plot.js';
 
 const view = (bytes) => new DataView(Uint8Array.from(bytes).buffer);
@@ -59,9 +62,12 @@ test('PLX continuous', () => {
   assert.equal(noSpo2.prBpm, 70);
 });
 
-test('beat event', () => {
-  const b = decodeBeat(view([...le32(0x11223344), ...le32(800000), ...le32(160000), ...le32(250000), 0x3f]));
+test('beat event (same bytes as the C encoder test)', () => {
+  const bytes = [0xb2, 0xa1, 0x44, 0x33, 0x22, 0x11, 0x00, 0x35, 0x0c, 0x00,
+    0x00, 0x71, 0x02, 0x00, 0x90, 0xd0, 0x03, 0x00, 0x3f];
+  const b = decodeBeat(view(bytes));
   assert.deepEqual(b, {
+    seq: 0xa1b2,
     rPeakUs: 0x11223344,
     rrUs: 800000,
     patFootUs: 160000,
@@ -69,12 +75,14 @@ test('beat event', () => {
     flags: 0x3f,
   });
   assert.ok(b.flags & FLAG.PAT_VALID);
-  assert.throws(() => decodeBeat(view([1, 2, 3])), RangeError);
+  // A 17-byte beat from older firmware is rejected with a clear message.
+  assert.throws(() => decodeBeat(view(bytes.slice(0, 17))), /firmware older/);
 });
 
-test('status', () => {
-  const s = decodeStatus(view([0x03, ...le32(1), ...le32(2), ...le32(3), ...le32(4), ...le16(0x0506)]));
+test('status (same bytes as the C encoder test)', () => {
+  const s = decodeStatus(view([0x02, 0x01, 0x03, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0x06, 0x05]));
   assert.deepEqual(s, {
+    seq: 0x0102,
     flags: 0x03,
     ecgFifoOverflows: 1,
     ppgFifoOverflows: 2,
@@ -85,13 +93,98 @@ test('status', () => {
 });
 
 test('raw records, including negative ECG', () => {
-  const bytes = [2, ...le32(1000), ...le32(-5), ...le32(100), ...le32(200), ...le32(4906), ...le32(7), ...le32(101), ...le32(201)];
-  assert.deepEqual(decodeRaw(view(bytes)), [
-    { tUs: 1000, ecg: -5, red: 100, ir: 200 },
-    { tUs: 4906, ecg: 7, red: 101, ir: 201 },
-  ]);
+  const records = [...le32(1000), ...le32(-5), ...le32(100), ...le32(200), ...le32(4906), ...le32(7), ...le32(101), ...le32(201)];
+  assert.deepEqual(decodeRaw(view([0xff, 0xff, 2, ...records])), {
+    seq: 0xffff,
+    records: [
+      { tUs: 1000, ecg: -5, red: 100, ir: 200 },
+      { tUs: 4906, ecg: 7, red: 101, ir: 201 },
+    ],
+  });
   // A count larger than the payload only yields the complete records.
-  assert.equal(decodeRaw(view([5, ...bytes.slice(1, 17)])).length, 1);
+  assert.equal(decodeRaw(view([0, 0, 5, ...records.slice(0, 16)])).records.length, 1);
+});
+
+test('ping request and echo (same bytes as the C encoder test)', () => {
+  assert.deepEqual([...encodePingRequest(0x12345678)], [0x78, 0x56, 0x34, 0x12]);
+  assert.deepEqual(decodePing(view([0x78, 0x56, 0x34, 0x12, 0xbe, 0xba, 0xfe, 0xca])), {
+    token: 0x12345678,
+    deviceUs: 0xcafebabe,
+  });
+});
+
+test('sequence tracker counts gaps, wraps at 65535 and ignores duplicates', () => {
+  const t = new SeqTracker();
+  for (const seq of [10, 11, 12]) t.add(seq);
+  assert.deepEqual([t.received, t.lost], [3, 0]);
+  t.add(15); // 13 and 14 never arrived
+  assert.deepEqual([t.received, t.lost], [4, 2]);
+  assert.equal(t.lossPct, (100 * 2) / 6);
+  t.add(15); // duplicate: received but neither lost nor moving forward
+  assert.equal(t.lost, 2);
+  t.add(16);
+  assert.equal(t.lost, 2);
+
+  const w = new SeqTracker();
+  for (const seq of [65534, 65535, 0, 1]) w.add(seq);
+  assert.equal(w.lost, 0);
+  w.add(4); // 2 and 3 lost just after the wrap
+  assert.equal(w.lost, 2);
+
+  // A new connection starts from whatever number the device sends next.
+  w.rebaseline();
+  w.add(500);
+  assert.deepEqual([w.received, w.lost], [6, 2]);
+});
+
+test('ping tracker: round trips, timeouts, cancel and disconnects', () => {
+  const p = new PingTracker({ timeoutMs: 2000, window: 3 });
+  p.send(1, 0);
+  assert.deepEqual(p.echo(1, 40), { rttMs: 40, sentMs: 0 });
+  assert.equal(p.echo(1, 50), null); // already answered
+
+  p.send(2, 1000);
+  p.expire(2500);
+  assert.equal(p.lost, 0); // 1.5 s: still waiting
+  p.expire(3001);
+  assert.equal(p.lost, 1);
+  assert.equal(p.echo(2, 3100), null); // late echo stays lost
+
+  p.send(3, 4000);
+  p.cancel(3); // the browser write failed: not a Bluetooth loss
+  assert.deepEqual([p.sent, p.received, p.lost], [2, 1, 1]);
+
+  for (const [token, rtt] of [[4, 30], [5, 60], [6, 90]]) {
+    p.send(token, 5000);
+    p.echo(token, 5000 + rtt);
+  }
+  assert.deepEqual(p.stats(), { last: 90, min: 30, avg: 60, max: 90, count: 3 }); // window of 3
+
+  p.send(7, 6000);
+  p.abandonPending(true); // link dropped
+  p.send(8, 7000);
+  p.abandonPending(false); // user disconnected
+  assert.deepEqual([p.sent, p.received, p.lost], [6, 4, 2]);
+  assert.equal(p.lossPct, (100 * 2) / 6);
+});
+
+test('clock sync maps device time to page time from the fastest ping', () => {
+  const c = new ClockSync();
+  assert.equal(c.deviceToLocalMs(0), null);
+  // Device clock = page clock + 5 s. A symmetric 20 ms round trip, then a slow
+  // and lopsided 200 ms one that must not be used.
+  const offsetUs = 5_000_000;
+  c.add(1000, 1020, offsetUs + 1010 * 1000);
+  c.add(2000, 2200, offsetUs + 2190 * 1000);
+  assert.equal(c.uncertaintyMs, 10);
+  assert.equal(c.deviceToLocalMs(offsetUs + 3000 * 1000), 3000);
+});
+
+test('recent median', () => {
+  const m = new RecentMedian(3);
+  assert.equal(m.value, null);
+  for (const v of [100, 5, 7, 6]) m.add(v); // 100 has dropped out
+  assert.equal(m.value, 6);
 });
 
 test('timestamp unwrapping across the 32-bit wrap', () => {

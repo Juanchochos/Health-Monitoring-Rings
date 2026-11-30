@@ -90,6 +90,20 @@
     .chart h2 span { font-weight: 400; color: var(--muted); font-size: 12px; }
     .chart canvas { display: block; width: 100%; height: 150px; }
 
+    .link-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+    .link-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+    .link-head h2 { font-size: 14px; font-weight: 600; margin: 0 auto 0 0; }
+    button.small { font-size: 13px; padding: 4px 10px; }
+    .link-panel .tiles { margin-bottom: 12px; }
+    .link-panel .tile { background: var(--bg); }
+    .link-panel .tile .value { font-size: 26px; }
+    table.loss { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+    table.loss th, table.loss td { padding: 5px 8px; border-bottom: 1px solid var(--border); text-align: right; }
+    table.loss th:first-child, table.loss td:first-child { text-align: left; }
+    table.loss th { font-weight: 600; color: var(--muted); font-size: 12px; }
+    table.loss tfoot td { font-weight: 600; border-bottom: none; }
+    .link-panel .note { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+
     footer { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
     #log { min-height: 1.4em; }
   </style>
@@ -152,6 +166,44 @@
     <section class="chart">
       <h2>PPG red <span>inverted, baseline removed</span></h2>
       <canvas id="red-canvas"></canvas>
+    </section>
+
+    <section class="link-panel" aria-label="Bluetooth link">
+      <div class="link-head">
+        <h2>Bluetooth link</h2>
+        <button id="ln-reset" class="secondary small" type="button">Reset counters</button>
+      </div>
+      <div class="tiles">
+        <div class="tile">
+          <div class="label">Ping (round trip)</div>
+          <div class="value"><span id="ln-ping">--</span><span class="unit">ms</span></div>
+          <div class="sub" id="ln-ping-sub">waiting for an echo</div>
+        </div>
+        <div class="tile">
+          <div class="label">Data age</div>
+          <div class="value"><span id="ln-age">--</span><span class="unit">ms</span></div>
+          <div class="sub" id="ln-age-sub">needs ping and waveform data</div>
+        </div>
+        <div class="tile">
+          <div class="label">Disconnects</div>
+          <div class="value"><span id="ln-disc">0</span></div>
+          <div class="sub">unexpected link drops</div>
+        </div>
+      </div>
+      <table class="loss">
+        <thead>
+          <tr><th>Stream</th><th>Received</th><th>Lost</th><th>Loss</th></tr>
+        </thead>
+        <tbody id="ln-rows"></tbody>
+        <tfoot>
+          <tr><td>Total</td><td id="ln-total-rx">0</td><td id="ln-total-lost">0</td><td id="ln-total-pct">0 %</td></tr>
+        </tfoot>
+      </table>
+      <p class="note">
+        Lost = packets the ring sent over Bluetooth that never arrived here (sequence gaps; a ping
+        counts as lost after 2 s without an echo). Counts cover this page session across reconnects.
+        Heart-rate and SpO2 packets use standard formats without sequence numbers and are not counted.
+      </p>
     </section>
 
     <footer>

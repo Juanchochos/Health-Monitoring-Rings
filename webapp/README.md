@@ -45,6 +45,23 @@ point up, its DC level is removed, and it is lightly smoothed. Each graph scales
 its own y-axis. None of this affects the values in the tiles, which all come
 from the firmware's DSP.
 
+## Bluetooth link panel
+
+| Metric | Meaning |
+| --- | --- |
+| Ping | Round trip of one ping per second (browser write → ring echo), last / min / avg / max over the last 30 |
+| Data age | How long ago the newest sample in each waveform packet was taken by the sensor, on this page's clock. Median of the last ~2 s; accuracy ± half the fastest recent ping. Drawing adds up to ~100 ms more. |
+| Disconnects | Links that dropped without you pressing Disconnect |
+| Received / Lost / Loss % | Per stream and in total. Lost = sequence-number gaps, i.e. packets the ring sent over Bluetooth that never arrived. A ping counts as lost after 2 s without an echo. |
+
+BLE acknowledges and retransmits every packet at the radio level, so on a
+healthy link loss reads 0 %. A weak link shows up first as ping spikes
+(retransmissions), then as a disconnect. Non-zero loss points to a Bluetooth
+stack running out of buffers. Counts cover the page session across reconnects
+until **Reset counters**; the standard heart-rate and SpO2 packets have no
+sequence numbers and are not counted. Waveform gaps from lost packets are drawn
+as breaks in the trace.
+
 If the waveform hint "No waveform data yet" stays up, the BLE packet size
 (MTU) was not raised: the firmware only streams raw data once it can fit at
 least 4 records per notification. Disconnect and reconnect.
@@ -59,6 +76,7 @@ least 4 records per notification. Disconnect and reconnect.
 | `decode.js` | Byte decoders mirroring `lib/protocol/ble_payload.c`, 32-bit timestamp unwrapping |
 | `filters.js` | Display-only filters |
 | `plot.js` | Scrolling canvas strip charts |
+| `link.js` | Packet-loss counters, ping statistics and device/page clock alignment |
 | `decode.test.mjs` | Unit tests (decoders use the same byte vectors as `test/test_ble_payload`) |
 
 ## Tests
