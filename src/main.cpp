@@ -16,8 +16,10 @@ void setup()
   phase3_setup();
 #elif FW_PHASE == 4
   phase4_setup();
+#elif FW_PHASE == 9
+  ppg_int_diag_setup();
 #else
-#error "FW_PHASE must be 1, 2, 3 or 4"
+#error "FW_PHASE must be 1, 2, 3, 4 or 9"
 #endif
 }
 
@@ -29,6 +31,8 @@ void loop()
   phase2_loop();
 #elif FW_PHASE == 3
   phase3_loop();
+#elif FW_PHASE == 9
+  ppg_int_diag_loop();
 #else
   phase4_loop();
 #endif

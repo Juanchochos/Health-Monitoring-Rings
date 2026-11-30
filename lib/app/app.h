@@ -14,3 +14,7 @@ void phase3_loop();
 
 void phase4_setup();
 void phase4_loop();
+
+// Bring-up diagnostic for the MAX30102 INT line (FW_PHASE 9).
+void ppg_int_diag_setup();
+void ppg_int_diag_loop();
