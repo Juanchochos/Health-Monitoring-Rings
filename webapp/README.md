@@ -29,7 +29,7 @@ pick `CardioRing`.
 | --- | --- | --- |
 | Heart rate, RR | Heart Rate Measurement 0x2A37 | `--` while HR is not valid (the firmware sends 0) |
 | Pulse rate, SpO2 | PLX Continuous 0x2A5F (1 Hz) | SpO2 uses the uncalibrated Maxim curve |
-| PAT to foot / peak | Custom beat `…0002` | Median of the last 8 beats flagged PAT-valid; AFE latency is not yet subtracted in firmware |
+| PAT to foot / peak | Custom beat `…0002` | Median of the last 8 beats flagged PAT-valid. Firmware subtracts the MAX30003 ECG pipeline delay (113.61 ms); the PPG delay (about 0.4 ms) is not corrected. Treat PAT as a trend, not an absolute reference |
 | Electrodes | 0x2A37 contact bit, beat and status flags | Updates at least every 2 s |
 | Finger | Beat and status flags | Can lag up to 5 s (status is sent every 5 s) |
 | Counters in the footer | Custom status `…0003` (every 5 s) | FIFO / ring buffer overflows, gaps, I2C errors |
