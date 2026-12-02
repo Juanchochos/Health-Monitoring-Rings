@@ -11,6 +11,7 @@ export const FLAG = Object.freeze({
   PR_VALID: 0x08,
   SPO2_VALID: 0x10,
   PAT_VALID: 0x20,
+  PI_VALID: 0x40,
 });
 
 const HRM_FLAG_HR_U16 = 0x01;
@@ -22,7 +23,9 @@ const HRM_FLAG_RR_PRESENT = 0x10;
 // Custom notifications start with a u16 sequence number (see SeqTracker in
 // link.js); the standard 0x2A37 / 0x2A5F characteristics have none.
 export const BEAT_LEN = 19;
-export const STATUS_LEN = 21;
+export const STATUS_LEN = 23;
+// Firmware before the perfusion index sent 21 bytes; those still decode, with piPct null.
+export const STATUS_LEN_NO_PI = 21;
 export const RAW_HEADER_LEN = 3;
 export const RAW_RECORD_LEN = 16;
 export const PING_LEN = 8;
@@ -103,15 +106,20 @@ export function decodeBeat(dv) {
 
 // Custom status characteristic (...0003).
 export function decodeStatus(dv) {
-  requireLength(dv, STATUS_LEN, 'status');
+  requireLength(dv, STATUS_LEN_NO_PI, 'status');
+  const flags = dv.getUint8(2);
+  // Perfusion index (IR AC/DC, %): u16 in 0.01 %, meaningful only with PI_VALID.
+  const piPct =
+    dv.byteLength >= STATUS_LEN && (flags & FLAG.PI_VALID) !== 0 ? dv.getUint16(21, true) / 100 : null;
   return {
     seq: dv.getUint16(0, true),
-    flags: dv.getUint8(2),
+    flags,
     ecgFifoOverflows: dv.getUint32(3, true),
     ppgFifoOverflows: dv.getUint32(7, true),
     rbOverflows: dv.getUint32(11, true),
     gaps: dv.getUint32(15, true),
     i2cErrors: dv.getUint16(19, true),
+    piPct,
   };
 }
 

@@ -32,6 +32,17 @@ BleSink g_ble(BLE_RAW_STREAM_ENABLE);
 TelemetryFanout g_fanout;
 
 uint8_t g_last_flags = 0;
+uint16_t g_last_pi_x100 = 0;
+
+// Perfusion index in 0.01 %, clamped to the u16 range; 0 when not valid.
+uint16_t pi_to_x100(const vitals_t &v)
+{
+  if (!(v.flags & VITALS_FLAG_PI_VALID) || !(v.pi_pct > 0.0f)) {
+    return 0;
+  }
+  const float x = v.pi_pct * 100.0f + 0.5f;
+  return x >= 65535.0f ? (uint16_t)65535 : (uint16_t)x;
+}
 uint32_t g_last_stats_ms = 0;
 uint32_t g_led_off_ms = 0;
 bool g_led_on = false;
@@ -45,6 +56,7 @@ void publish_status()
 
   telemetry_status_t st = {};
   st.flags = g_last_flags;
+  st.pi_x100 = g_last_pi_x100;
   st.ecg_fifo_overflows = s.ecg_fifo_overflows;
   st.ppg_fifo_overflows = s.ppg_fifo_overflows;
   st.rb_overflows = s.ecg_rb_overflows + s.ppg_rb_overflows;
@@ -117,6 +129,7 @@ void phase4_loop()
   vitals_t v;
   if (dsp_take_vitals(&v)) {
     g_last_flags = v.flags;
+    g_last_pi_x100 = pi_to_x100(v);
     g_fanout.publish_vitals(v);
   }
 

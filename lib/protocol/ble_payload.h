@@ -47,8 +47,9 @@ size_t ble_plx_features_encode(uint8_t *out);
 size_t ble_beat_encode(uint8_t *out, uint16_t seq, const beat_event_t *b);
 
 // Custom status characteristic: seq (u16), flags (u8), ecg_fifo_ovf,
-// ppg_fifo_ovf, rb_ovf, gaps (u32 LE each), i2c_errors (u16 LE).
-#define BLE_STATUS_LEN 21
+// ppg_fifo_ovf, rb_ovf, gaps (u32 LE each), i2c_errors (u16 LE) and
+// pi_x100 (u16 LE, perfusion index in 0.01 %; valid when flags has PI_VALID).
+#define BLE_STATUS_LEN 23
 size_t ble_status_encode(uint8_t *out, uint16_t seq, const telemetry_status_t *s);
 
 // Custom raw characteristic: seq (u16), count (u8), then `count` records of

@@ -22,7 +22,7 @@ bool SerialSink::begin()
     Serial.println("timestamp_us,ecg,red,ir");
 #endif
   } else {
-    Serial.println("# V,t_us,hr_bpm,pr_bpm,spo2_pct,r_ratio,pat_foot_us,pat_peak_us,flags");
+    Serial.println("# V,t_us,hr_bpm,pr_bpm,spo2_pct,r_ratio,pat_foot_us,pat_peak_us,flags,pi_pct");
     Serial.println("# B,r_peak_t_us,rr_us,pat_foot_us,pat_peak_us,flags");
   }
   return true;
@@ -33,9 +33,9 @@ void SerialSink::publish_vitals(const vitals_t &v)
   if (!host_connected()) {
     return;
   }
-  Serial.printf("%sV,%lu,%.1f,%.1f,%.1f,%.4f,%lu,%lu,0x%02X\n", mode_ == Mode::kRaw ? "# " : "",
+  Serial.printf("%sV,%lu,%.1f,%.1f,%.1f,%.4f,%lu,%lu,0x%02X,%.2f\n", mode_ == Mode::kRaw ? "# " : "",
                 (unsigned long)v.timestamp_us, v.hr_bpm, v.pr_bpm, v.spo2_pct, v.r_ratio,
-                (unsigned long)v.pat_foot_us, (unsigned long)v.pat_peak_us, v.flags);
+                (unsigned long)v.pat_foot_us, (unsigned long)v.pat_peak_us, v.flags, v.pi_pct);
 }
 
 void SerialSink::publish_beat(const beat_event_t &b)
@@ -73,8 +73,8 @@ void SerialSink::publish_status(const telemetry_status_t &s)
   }
   Serial.printf(
       "# status flags=0x%02X ecg=%.1fHz ppg=%.1fHz ecg_fifo_ovf=%lu ppg_fifo_ovf=%lu "
-      "rb_ovf=%lu gaps=%lu i2c_err=%u\n",
+      "rb_ovf=%lu gaps=%lu i2c_err=%u pi=%.2f%%\n",
       s.flags, s.ecg_rate_hz, s.ppg_rate_hz, (unsigned long)s.ecg_fifo_overflows,
       (unsigned long)s.ppg_fifo_overflows, (unsigned long)s.rb_overflows,
-      (unsigned long)s.gaps, s.i2c_errors);
+      (unsigned long)s.gaps, s.i2c_errors, s.pi_x100 / 100.0f);
 }

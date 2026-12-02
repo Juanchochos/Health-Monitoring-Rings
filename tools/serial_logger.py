@@ -20,7 +20,7 @@ import time
 import serial
 
 RAW_ROW = re.compile(r"^-?\d+,-?\d+,-?\d+(,-?\d+)?$")
-VITALS_HEADER = "t_us,hr_bpm,pr_bpm,spo2_pct,r_ratio,pat_foot_us,pat_peak_us,flags"
+VITALS_HEADER = "t_us,hr_bpm,pr_bpm,spo2_pct,r_ratio,pat_foot_us,pat_peak_us,flags,pi_pct"
 BEATS_HEADER = "r_peak_t_us,rr_us,pat_foot_us,pat_peak_us,flags"
 
 

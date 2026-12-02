@@ -43,6 +43,7 @@ function resetState() {
     rr: null,
     pr: null,
     spo2: null,
+    pi: null,
     contact: null,
     finger: null,
     patFoot: [],
@@ -121,6 +122,9 @@ const handlers = {
     const s = decodeStatus(dv);
     if (!fromRead) link.seq.status.add(s.seq);
     state.status = s;
+    // Perfusion index rides on the status packet (every 5 s); null when the
+    // firmware has no valid value, which clears the tile.
+    state.pi = s.piPct === null ? null : reading(s.piPct);
     state.contact = reading((s.flags & FLAG.ECG_CONTACT) !== 0);
     state.finger = reading((s.flags & FLAG.PPG_FINGER) !== 0);
     if (!(s.flags & FLAG.PPG_FINGER)) {
@@ -299,6 +303,7 @@ function renderText() {
   show('rr', state.rr, 0);
   show('pr', state.pr, 0);
   show('spo2', state.spo2, 1);
+  show('pi', state.pi, 2);
 
   const patFresh = performance.now() - state.patAt < STALE_MS * 2;
   const foot = patFresh ? median(state.patFoot) : null;

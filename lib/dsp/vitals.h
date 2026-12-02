@@ -13,6 +13,7 @@ extern "C" {
 #define VITALS_FLAG_PR_VALID     0x08
 #define VITALS_FLAG_SPO2_VALID   0x10
 #define VITALS_FLAG_PAT_VALID    0x20
+#define VITALS_FLAG_PI_VALID     0x40
 
 typedef struct {
   uint32_t timestamp_us;
@@ -23,6 +24,7 @@ typedef struct {
   uint32_t pat_foot_us;      // median of recent beats
   uint32_t pat_peak_us;
   uint8_t flags;
+  float pi_pct;              // perfusion index (IR AC/DC in %); valid with PI_VALID
 } vitals_t;
 
 // One event per detected R-peak, carrying its PAT when a PPG beat matched.

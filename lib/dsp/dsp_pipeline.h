@@ -6,6 +6,7 @@
 #include "ecg_filter.h"
 #include "pan_tompkins.h"
 #include "pat.h"
+#include "perfusion.h"
 #include "ppg_processor.h"
 #include "sample.h"
 #include "spo2.h"
@@ -52,6 +53,7 @@ typedef struct {
   ppg_processor_t ppg_red;
   ppg_processor_t ppg_ir;
   spo2_t spo2;
+  perfusion_t perfusion;
   pat_t pat;
   rate_tracker_t hr;
   rate_tracker_t pr;

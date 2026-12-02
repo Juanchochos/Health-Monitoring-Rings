@@ -103,9 +103,9 @@ python tools/plot_serial.py /dev/ttyUSB0 --seconds 5      # raw CSV modes
 With `TELEMETRY_SERIAL_MODE = TELEM_SERIAL_VITALS` (the default), the firmware prints:
 
 ```
-V,t_us,hr_bpm,pr_bpm,spo2_pct,r_ratio,pat_foot_us,pat_peak_us,flags   (1 Hz)
-B,r_peak_t_us,rr_us,pat_foot_us,pat_peak_us,flags                    (per R-peak)
-# status flags=... ecg=256.0Hz ppg=100.0Hz ecg_fifo_ovf=0 ...         (every 5 s)
+V,t_us,hr_bpm,pr_bpm,spo2_pct,r_ratio,pat_foot_us,pat_peak_us,flags,pi_pct   (1 Hz)
+B,r_peak_t_us,rr_us,pat_foot_us,pat_peak_us,flags                           (per R-peak)
+# status flags=... ecg=256.0Hz ppg=100.0Hz ecg_fifo_ovf=0 ... pi=2.31%        (every 5 s)
 ```
 
 `TELEM_SERIAL_RAW` brings back the Phase 2/3 raw CSV, with vitals and beats as `#` lines. `serial_logger.py` splits the streams into `<out>.csv`, `<out>_vitals.csv`, `<out>_beats.csv`, and `<out>.log`.
@@ -170,6 +170,7 @@ pio test -e native
 | `test_pan_tompkins` | Synthetic ECG with wander, 60 Hz, noise, inverted polarity, and a 50→150 bpm ramp: ≥ 99 % sensitivity and PPV, R-peak error ≤ 1 sample |
 | `test_ppg` | Foot and peak within ±4 ms per beat on low-noise PPG (also with 2 % baseline drift); RMS bounds under noise |
 | `test_spo2` | Curve, pairing, median, and ratio of ratios reproduced within 2 % through the full PPG chain |
+| `test_perfusion` | Perfusion index: AC/DC in %, 3-beat minimum, outlier-robust median, reset, and linear scaling with perfusion through the PPG chain |
 | `test_pat` | Matcher, outliers, and the rate tracker; full pipeline gives PAT within ±4 ms of a known 250 ms delay; HR, PR, and SpO2 correct; contact and finger loss clear flags |
 | `test_ble_payload` | Byte-exact SFLOAT, HRM, PLX, beat, status, and raw encodings |
 

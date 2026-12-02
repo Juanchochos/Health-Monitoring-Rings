@@ -24,7 +24,14 @@ For teammates and their agents. Read this before merging so nothing here is over
 - Do **not** revert `ECG_AFE_LATENCY_US` to 0. If the ECG rate or `ECG_ONCHIP_DLPF_HZ` changes, recompute it from the datasheet (see comment in `app_config.h`).
 - Do not remove the `edge_pending()` condition from the retry loops in `acq_task()`.
 - The PAT numbers shown on the web page come entirely from firmware beat packets. The page does no latency math. Any firmware that predates the change shows PAT about 114 ms too short.
-- The web decoders and UUIDs (`webapp/decode.js`, `webapp/ble.js`) were not touched and still match `lib/protocol/ble_payload.c`.
+- UUIDs (`webapp/ble.js`) were not touched. `webapp/decode.js` changed only for the perfusion index (below) and still matches `lib/protocol/ble_payload.c`.
+
+**Perfusion index (added later; protocol change, merge both sides together)**
+- Firmware: new `lib/dsp/perfusion.c/.h` (median of the last 8 IR beats of 100 x AC/DC, valid after 3 beats and while a finger is present); `VITALS_FLAG_PI_VALID` (0x40) and `vitals_t.pi_pct`; `telemetry_status_t.pi_x100` (u16, 0.01 %); `phase4.cpp` fills it; the serial `V,` line has a new last column `pi_pct` (`tools/serial_logger.py` header updated).
+- Protocol: the custom **status packet is now 23 bytes** (was 21): `... i2c_errors (u16), pi_x100 (u16)`. `ble_payload.c/.h` and `webapp/decode.js` must both carry this. The decoder still accepts 21-byte status packets from older firmware (PI shows `--`).
+- Website: new "Perfusion index" tile (`index.html`, `app.js`). PI refreshes every 5 s because it rides on the status packet.
+- Tests: `test/test_perfusion` (new), `test_pat` (pipeline PI checks), `test_ble_payload` (23-byte status), `webapp/decode.test.mjs` (same byte vectors).
+- PI is a relative signal-quality measure. It differs a little from the AC/DC in `tools/validation_metrics.py` (different band and detrending).
 
 ## Hardware findings (real board: ESP32 NodeMCU-32S + MAX30003 + MAX30102)
 
@@ -67,7 +74,7 @@ The Web Bluetooth page was also seen working against the board (heart rate, SpO2
 - **PAT is a trend indicator.** The ECG delay value was measured with the MAX30003 DHPF bypassed; the DHPF is enabled here and is documented as phase-corrected, so a small offset is possible. Foot-to-peak is only about 57 ms, shorter than typical for a finger PPG, so the PAT-to-foot value may be detected late on the upstroke.
 - **PPG contact varies a lot** between recordings (pulse amplitude 0.3 % to 5 % of DC).
 - **Occasional corrupted serial lines** (about 2 of 106 in one capture). Cause not found; BLE is unaffected.
-- **The on-board test suites (`pio test -e esp32_test`) have never been run.** Host tests (`pio test -e native`) pass, including the new ones from `0803b91`.
+- The on-board suites (`pio test -e esp32_test`, jumper GPIO25 to GPIO33) all passed on the real board; see `docs/VALIDATION_RESULTS.md`. Host tests (`pio test -e native`) pass, including the ones from `0803b91` and the perfusion tests.
 
 ## Verify after merging
 

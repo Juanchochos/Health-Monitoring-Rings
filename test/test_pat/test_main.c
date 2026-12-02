@@ -154,6 +154,7 @@ typedef struct {
   double finger_off_s;        // < 0: never
   double red_ratio;           // ratio of ratios
   double ppg_noise;
+  double ir_perfusion;        // IR perfusion with a finger on; 0 selects 0.01
 } run_opts_t;
 
 typedef struct {
@@ -214,7 +215,7 @@ static run_result_t run_pipeline(const truth_t *tr, double duration_s, run_opts_
       const bool finger = o.finger_off_s < 0 || tp < o.finger_off_s;
       const double ir_dc = finger ? 100000.0 : 2000.0;
       const double red_dc = finger ? 80000.0 : 1500.0;
-      const double perf = finger ? 0.01 : 0.0;
+      const double perf = finger ? (o.ir_perfusion > 0.0 ? o.ir_perfusion : 0.01) : 0.0;
       const uint32_t t_us = (uint32_t)llround(tp * 1e6);
       sample_t red = {t_us, synth_ppg_counts(tp, tr->ppg, tr->n, red_dc, perf * o.red_ratio,
                                              o.ppg_noise, &red_rng)};
@@ -275,8 +276,11 @@ static void test_pipeline_pat_hr_pr_spo2(void)
 
   TEST_ASSERT_FALSE(r.hr_valid_before_warmup);
   const uint8_t all = VITALS_FLAG_ECG_CONTACT | VITALS_FLAG_PPG_FINGER | VITALS_FLAG_HR_VALID |
-                      VITALS_FLAG_PR_VALID | VITALS_FLAG_SPO2_VALID | VITALS_FLAG_PAT_VALID;
+                      VITALS_FLAG_PR_VALID | VITALS_FLAG_SPO2_VALID | VITALS_FLAG_PAT_VALID |
+                      VITALS_FLAG_PI_VALID;
   TEST_ASSERT_EQUAL_HEX8(all, r.v_end.flags);
+  // IR perfusion of 1 %: the bandpassed beat swing gives a PI of the same order.
+  TEST_ASSERT_TRUE(r.v_end.pi_pct > 0.4f && r.v_end.pi_pct < 1.3f);
 
   TEST_ASSERT_TRUE(r.beat_events >= 60);
   TEST_ASSERT_TRUE(r.pat_events >= r.beat_events - 6);
@@ -290,6 +294,29 @@ static void test_pipeline_pat_hr_pr_spo2(void)
   TEST_ASSERT_FLOAT_WITHIN(0.02f * 0.6f, 0.6f, r.v_end.r_ratio);
   TEST_ASSERT_FLOAT_WITHIN(1.0f, spo2_from_ratio(SPO2_COEF_A, SPO2_COEF_B, SPO2_COEF_C, 0.6f),
                            r.v_end.spo2_pct);
+}
+
+static void test_pi_scales_with_perfusion_and_waits_for_warmup(void)
+{
+  static truth_t tr;
+  make_truth(&tr, 0.8, 40.0, 0.250, 777u);
+  run_opts_t lo = {-1.0, -1.0, 0.6, 2.0, 0.01};
+  run_opts_t hi = {-1.0, -1.0, 0.6, 2.0, 0.03};
+  run_result_t r_lo = run_pipeline(&tr, 40.0, lo);
+  run_result_t r_hi = run_pipeline(&tr, 40.0, hi);
+
+  TEST_ASSERT_TRUE(r_lo.v_end.flags & VITALS_FLAG_PI_VALID);
+  TEST_ASSERT_TRUE(r_hi.v_end.flags & VITALS_FLAG_PI_VALID);
+  char msg[100];
+  snprintf(msg, sizeof(msg), "PI at 1 %% perfusion %.3f, at 3 %% %.3f", r_lo.v_end.pi_pct,
+           r_hi.v_end.pi_pct);
+  TEST_MESSAGE(msg);
+  TEST_ASSERT_FLOAT_WITHIN(0.15f * 3.0f, 3.0f, r_hi.v_end.pi_pct / r_lo.v_end.pi_pct);
+
+  // Not valid before the pipeline has warmed up (WARMUP_US / WARMUP_BEATS).
+  run_result_t early = run_pipeline(&tr, 1.5, lo);
+  TEST_ASSERT_FALSE(early.v_end.flags & VITALS_FLAG_PI_VALID);
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, early.v_end.pi_pct);
 }
 
 static void test_contact_loss_clears_ecg_vitals(void)
@@ -316,6 +343,10 @@ static void test_finger_removal_clears_ppg_vitals(void)
   run_result_t r = run_pipeline(&tr, 40.0, o);
 
   TEST_ASSERT_TRUE(r.v_mid.flags & VITALS_FLAG_SPO2_VALID);
+  TEST_ASSERT_TRUE(r.v_mid.flags & VITALS_FLAG_PI_VALID);
+  TEST_ASSERT_TRUE(r.v_mid.pi_pct > 0.0f);
+  TEST_ASSERT_FALSE(r.v_end.flags & VITALS_FLAG_PI_VALID);
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, r.v_end.pi_pct);
   TEST_ASSERT_FALSE(r.v_end.flags & VITALS_FLAG_PPG_FINGER);
   TEST_ASSERT_FALSE(r.v_end.flags & VITALS_FLAG_PR_VALID);
   TEST_ASSERT_FALSE(r.v_end.flags & VITALS_FLAG_SPO2_VALID);
@@ -416,6 +447,7 @@ int main(void)
   RUN_TEST(test_pat_matches_latest_r_in_window);
   RUN_TEST(test_pat_flags_outliers);
   RUN_TEST(test_pipeline_pat_hr_pr_spo2);
+  RUN_TEST(test_pi_scales_with_perfusion_and_waits_for_warmup);
   RUN_TEST(test_contact_loss_clears_ecg_vitals);
   RUN_TEST(test_finger_removal_clears_ppg_vitals);
   RUN_TEST(test_hr_recovers_after_motion_artifact);

@@ -27,6 +27,7 @@ typedef struct {
   uint16_t i2c_errors;
   float ecg_rate_hz;
   float ppg_rate_hz;
+  uint16_t pi_x100;            // perfusion index in 0.01 %; meaningful with VITALS_FLAG_PI_VALID
 } telemetry_status_t;
 
 #ifdef __cplusplus

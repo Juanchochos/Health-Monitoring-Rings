@@ -75,10 +75,11 @@ static void test_beat_and_status(void)
                           0x3F};
   TEST_ASSERT_EQUAL_HEX8_ARRAY(beat, buf, BLE_BEAT_LEN);
 
-  telemetry_status_t s = {0x03, 1, 2, 3, 4, 0x0506, 256.0f, 100.0f};
+  telemetry_status_t s = {0x43, 1, 2, 3, 4, 0x0506, 256.0f, 100.0f, 231};  // PI 2.31 %
   TEST_ASSERT_EQUAL(BLE_STATUS_LEN, ble_status_encode(buf, 0x0102, &s));
-  const uint8_t status[] = {0x02, 0x01, 0x03, 1, 0, 0, 0, 2, 0, 0, 0,
-                            3,    0,    0,    0, 4, 0, 0, 0, 0x06, 0x05};
+  TEST_ASSERT_EQUAL(23, BLE_STATUS_LEN);
+  const uint8_t status[] = {0x02, 0x01, 0x43, 1, 0, 0, 0, 2, 0, 0, 0,
+                            3,    0,    0,    0, 4, 0, 0, 0, 0x06, 0x05, 0xE7, 0x00};
   TEST_ASSERT_EQUAL_HEX8_ARRAY(status, buf, BLE_STATUS_LEN);
 }
 

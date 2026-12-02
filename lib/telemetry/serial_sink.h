@@ -5,8 +5,8 @@
 // UART serial output (CP2102 USB-UART bridge; host_connected() is effectively always true).
 //
 // Vitals mode:
-//   V,t_us,hr_bpm,pr_bpm,spo2_pct,r_ratio,pat_foot_us,pat_peak_us,flags   (1 Hz)
-//   B,r_peak_t_us,rr_us,pat_foot_us,pat_peak_us,flags                    (per beat)
+//   V,t_us,hr_bpm,pr_bpm,spo2_pct,r_ratio,pat_foot_us,pat_peak_us,flags,pi_pct   (1 Hz)
+//   B,r_peak_t_us,rr_us,pat_foot_us,pat_peak_us,flags                           (per beat)
 // Raw mode: the Phase 2/3 "timestamp_us,ecg,red,ir" CSV, with vitals and
 // beats as '#' comment lines so tools/plot_serial.py still parses it.
 // Status is always a '#' line (tools/serial_logger.py diverts those to .log).

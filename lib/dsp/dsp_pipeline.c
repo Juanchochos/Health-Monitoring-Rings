@@ -91,6 +91,9 @@ static uint8_t current_flags(const dsp_pipeline_t *d, uint32_t now)
     flags |= VITALS_FLAG_PR_VALID;
   }
   if (ppg_ready && spo2_get(&d->spo2, NULL, NULL)) flags |= VITALS_FLAG_SPO2_VALID;
+  if (ppg_ready && rate_current(&d->pr, now, PR_STALE_US) && perfusion_get(&d->perfusion, NULL)) {
+    flags |= VITALS_FLAG_PI_VALID;
+  }
   if (ecg_ready && ppg_ready && d->have_pat &&
       (uint32_t)(now - d->last_pat_t_us) < DSP_PAT_STALE_US) {
     flags |= VITALS_FLAG_PAT_VALID;
@@ -190,6 +193,7 @@ static void update_finger(dsp_pipeline_t *d, uint32_t t_us)
   d->finger = finger;
   rate_tracker_reset(&d->pr);
   spo2_reset(&d->spo2);
+  perfusion_reset(&d->perfusion);
   d->have_pat = false;
   if (finger) {
     d->finger_since_us = t_us;
@@ -202,6 +206,7 @@ static void update_finger(dsp_pipeline_t *d, uint32_t t_us)
 static void handle_ir_beat(dsp_pipeline_t *d, const ppg_beat_t *ir)
 {
   spo2_add_ir(&d->spo2, ir);
+  perfusion_add(&d->perfusion, ir);
   rate_add(&d->pr, ir->t_peak_us, PR_STALE_US);
   if (d->ppg_beats_since_finger < UINT16_MAX) {
     d->ppg_beats_since_finger++;
@@ -279,6 +284,9 @@ void dsp_pipeline_get_vitals(const dsp_pipeline_t *d, vitals_t *out)
   }
   if (out->flags & VITALS_FLAG_SPO2_VALID) {
     spo2_get(&d->spo2, &out->spo2_pct, &out->r_ratio);
+  }
+  if (out->flags & VITALS_FLAG_PI_VALID) {
+    perfusion_get(&d->perfusion, &out->pi_pct);
   }
   if (out->flags & VITALS_FLAG_PAT_VALID) {
     pat_median(&d->pat, &out->pat_foot_us, &out->pat_peak_us);

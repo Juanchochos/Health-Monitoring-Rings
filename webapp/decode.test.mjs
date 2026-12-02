@@ -80,16 +80,39 @@ test('beat event (same bytes as the C encoder test)', () => {
 });
 
 test('status (same bytes as the C encoder test)', () => {
-  const s = decodeStatus(view([0x02, 0x01, 0x03, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0x06, 0x05]));
+  const bytes = [0x02, 0x01, 0x43, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0x06, 0x05, 0xe7, 0x00];
+  const s = decodeStatus(view(bytes));
   assert.deepEqual(s, {
     seq: 0x0102,
-    flags: 0x03,
+    flags: 0x43,
     ecgFifoOverflows: 1,
     ppgFifoOverflows: 2,
     rbOverflows: 3,
     gaps: 4,
     i2cErrors: 0x0506,
+    piPct: 2.31,
   });
+  assert.ok(s.flags & FLAG.PI_VALID);
+});
+
+test('status: perfusion index is null unless the flag is set', () => {
+  const bytes = [0x02, 0x01, 0x03, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0x06, 0x05, 0xe7, 0x00];
+  assert.equal(decodeStatus(view(bytes)).piPct, null);
+});
+
+test('status: 21-byte packet from older firmware still decodes, piPct null', () => {
+  const old = [0x02, 0x01, 0x43, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0x06, 0x05];
+  const s = decodeStatus(view(old));
+  assert.equal(s.seq, 0x0102);
+  assert.equal(s.i2cErrors, 0x0506);
+  assert.equal(s.piPct, null);
+  assert.throws(() => decodeStatus(view(old.slice(0, 20))), /firmware older/);
+});
+
+test('status: perfusion index extremes', () => {
+  const head = [0x00, 0x00, 0x40, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  assert.equal(decodeStatus(view([...head, 0xff, 0xff])).piPct, 655.35);
+  assert.equal(decodeStatus(view([...head, 0x00, 0x00])).piPct, 0);
 });
 
 test('raw records, including negative ECG', () => {

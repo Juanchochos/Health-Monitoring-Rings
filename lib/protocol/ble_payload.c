@@ -103,6 +103,7 @@ size_t ble_status_encode(uint8_t *out, uint16_t seq, const telemetry_status_t *s
   p = put_u32(p, s->rb_overflows);
   p = put_u32(p, s->gaps);
   p = put_u16(p, s->i2c_errors);
+  p = put_u16(p, s->pi_x100);
   return (size_t)(p - out);
 }
 
